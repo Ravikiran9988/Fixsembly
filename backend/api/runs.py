@@ -32,6 +32,7 @@ from backend.database.models import Event, Iteration, Project, Run, User
 from backend.database.persistence import upsert_iteration
 from backend.database.session import SessionLocal, get_db
 from backend.execution import get_execution_backend
+from backend.execution.dependencies import get_workspace_dependency_status
 from backend.execution.workspace import WorkspaceError, WorkspaceManager
 from backend.graph.graph import run_repair_workflow
 from backend.llm.factory import get_llm_provider
@@ -182,6 +183,7 @@ class RunResultsResponse(BaseModel):
     duration: float | None = None
     termination_reason: str | None = None
     token_usage: dict | None = None
+    dependencies: dict | None = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -397,6 +399,31 @@ def _execute_baseline_run(
 
     backend = get_execution_backend()
     result: TestResult = backend.run_pytest(project_path)
+
+    dep_info = get_workspace_dependency_status(project_path)
+    if dep_info:
+        dep_ev_type = (
+            "dependencies_resolved"
+            if dep_info.get("isolated")
+            else ("dependencies_failed" if result.exit_code == 3 else "dependencies_detected")
+        )
+        _emit_event(
+            db,
+            run.id,
+            "system",
+            dep_ev_type,
+            {
+                "agent": "Dependency Resolver",
+                "manifests": dep_info.get("manifests", []),
+                "packages": len(dep_info.get("dependencies", [])),
+                "status": dep_info.get("status"),
+                "description": (
+                    f"Isolated virtualenv {dep_info.get('status')} for {', '.join(dep_info.get('manifests', []))} "
+                    f"({len(dep_info.get('dependencies', []))} package(s))."
+                ),
+            },
+            iteration=1,
+        )
 
     upsert_iteration(
         db=db,
@@ -1064,6 +1091,7 @@ def get_run_status(
         "final_summary": run.final_summary,
         "custom_instructions": run.custom_instructions,
         "token_usage": _aggregate_run_token_usage(iterations),
+        "dependencies": _resolve_run_dependencies(run),
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "elapsed_seconds": elapsed_sec,
@@ -1428,6 +1456,7 @@ def get_run_results(
         duration=dur,
         termination_reason=term_reason,
         token_usage=_aggregate_run_token_usage(list(iter_map.values())),
+        dependencies=_resolve_run_dependencies(run),
     )
 
 
@@ -1623,6 +1652,11 @@ def _build_markdown_report(run: Run, iterations: list[Iteration]) -> str:
         )
     if run.custom_instructions:
         lines.append(f"- **Repair Hints / Constraints:** {run.custom_instructions}")
+    if dep_info := _resolve_run_dependencies(run):
+        lines.append(
+            f"- **Isolated Dependencies:** `{dep_info['status']}` "
+            f"({', '.join(dep_info['manifests'])}; {len(dep_info['dependencies'])} package(s))"
+        )
     if run.final_summary:
         lines.append(f"- **Summary:** {run.final_summary}")
 
@@ -1784,3 +1818,18 @@ def _workspace_id_from_project(project: Project) -> str:
     ws_path = Path(project.workspace_path)
     folder = ws_path.name  # e.g. "run_<uuid>"
     return folder.removeprefix("run_")
+
+
+def _resolve_run_dependencies(run: Run) -> dict | None:
+    """Return workspace dependency resolution metadata when a run declares manifests."""
+    project = run.project
+    if not project or not project.workspace_path:
+        return None
+    try:
+        ws = WorkspaceManager.from_id(
+            _workspace_id_from_project(project),
+            base_dir=settings.workspace_path,
+        )
+        return get_workspace_dependency_status(ws.get_project_path())
+    except Exception:
+        return None

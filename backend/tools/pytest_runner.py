@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from backend.core.config import settings
 from backend.core.logging import get_logger
+from backend.execution.dependencies import ensure_project_environment
 
 logger = get_logger(__name__)
 
@@ -102,10 +103,27 @@ def run_pytest(
 
     resolved_path = project_path.resolve()
 
+    dep_res = ensure_project_environment(resolved_path)
+    if dep_res.status in ("install_failed", "rejected_manifest"):
+        return TestResult(
+            passed=0,
+            failed=0,
+            errors=1,
+            skipped=0,
+            exit_code=_EXIT_INTERNALERROR,
+            stdout=dep_res.stdout,
+            stderr=dep_res.stderr or (dep_res.error_message or ""),
+            duration=dep_res.duration_seconds,
+            command=["pip", "install", *dep_res.dependencies],
+            success=False,
+            error_message=dep_res.error_message,
+        )
+
+    python_exe = dep_res.python_executable or sys.executable
     cache_dir = resolved_path / ".pytest_cache"
 
     command = [
-        sys.executable,   # same Python that runs the app
+        python_exe,       # isolated workspace venv when dependencies exist, else app Python
         "-m", "pytest",
         "-o", f"cache_dir={cache_dir}",
         "-o", f"rootdir={resolved_path}",
@@ -130,6 +148,13 @@ def run_pytest(
         "PYTHONPATH": str(resolved_path),
         "PYTHONDONTWRITEBYTECODE": "1",
     }
+    if dep_res.venv_dir:
+        venv_path = Path(dep_res.venv_dir)
+        bin_dir = venv_path / ("Scripts" if sys.platform == "win32" else "bin")
+        sub_env["VIRTUAL_ENV"] = str(venv_path)
+        if bin_dir.is_dir():
+            sub_env["PATH"] = f"{bin_dir}{os.pathsep}{sub_env.get('PATH', '')}"
+        sub_env.pop("PYTHONHOME", None)
 
     try:
         proc = subprocess.run(

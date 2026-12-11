@@ -530,6 +530,31 @@ export default function RepairStudio() {
         </div>
       )}
 
+      {statusData?.dependencies?.manifests?.length > 0 && (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0b111e] px-4 py-2.5 flex flex-wrap items-center gap-2 text-xs">
+          <span
+            className={`font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded border shrink-0 ${
+              statusData.dependencies.isolated
+                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
+                : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/25'
+            }`}
+          >
+            Isolated Env · {statusData.dependencies.status}
+          </span>
+          <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300">
+            {statusData.dependencies.manifests.join(', ')}
+          </span>
+          <span className="text-slate-500 dark:text-slate-400 font-mono text-[11px] tabular-nums">
+            ({statusData.dependencies.dependencies?.length || 0} package(s)
+            {statusData.dependencies.duration_seconds !== null &&
+            statusData.dependencies.duration_seconds !== undefined
+              ? ` · ${Number(statusData.dependencies.duration_seconds).toFixed(1)}s`
+              : ''}
+            )
+          </span>
+        </div>
+      )}
+
       {!loadError && <AgentStepper statusData={statusData} />}
 
       {!loadError && iterationTabs.length > 0 && (

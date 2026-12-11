@@ -113,6 +113,9 @@ class Settings(BaseSettings):
     max_iterations: int = 5
     execution_timeout_seconds: int = 120
     pytest_timeout_seconds: int = 60
+    dependency_isolation_enabled: bool = True
+    dependency_install_timeout_seconds: int = 120
+    dependency_wheelhouse_dir: str = ""
     use_docker_sandbox: bool = False
     docker_image: str = "python:3.11-slim"
     execution_backend: Literal["local", "docker"] = "local"
