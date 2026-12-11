@@ -1,12 +1,17 @@
 import { apiRequest } from './client';
 
-export async function createRun(projectId, maxIterations = 5) {
+export async function createRun(projectId, maxIterations = 5, customInstructions = '') {
+  const payload = {
+    project_id: projectId,
+    max_iterations: maxIterations,
+  };
+  const trimmed = typeof customInstructions === 'string' ? customInstructions.trim() : '';
+  if (trimmed) {
+    payload.custom_instructions = trimmed;
+  }
   return apiRequest('/api/runs', {
     method: 'POST',
-    body: JSON.stringify({
-      project_id: projectId,
-      max_iterations: maxIterations,
-    }),
+    body: JSON.stringify(payload),
   });
 }
 

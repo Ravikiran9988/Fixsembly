@@ -39,11 +39,14 @@ class ArchitectAgent:
         db: Session | None = None,
         cached_project_structure: str | None = None,
         previous_attempt_summary: str | None = None,
+        emit_lifecycle_events: bool = True,
+        custom_instructions: str | None = None,
     ) -> ArchitecturePlan:
         """
         Analyze the project workspace and return a validated ArchitecturePlan.
         """
-        _emit_agent_event(db, run_id, "architect", "ARCHITECT_STARTED")
+        if emit_lifecycle_events:
+            _emit_agent_event(db, run_id, "architect", "ARCHITECT_STARTED")
         logger.info("ArchitectAgent starting analysis for workspace %s", workspace.workspace_id)
 
         # Step 1: Read-only tool calls for inspection (re-use cached structure if present)
@@ -68,6 +71,7 @@ class ArchitectAgent:
         context = build_architect_context(
             workspace,
             test_result=test_result,
+            custom_instructions=custom_instructions,
             cached_project_structure=cached_project_structure,
             previous_attempt_summary=previous_attempt_summary,
         )
@@ -82,10 +86,11 @@ class ArchitectAgent:
                 max_tokens=settings.architect_max_tokens,
             )
 
-            _emit_agent_event(
-                db, run_id, "architect", "ARCHITECT_COMPLETED",
-                {"summary": plan.summary, "relevant_files": plan.relevant_files}
-            )
+            if emit_lifecycle_events:
+                _emit_agent_event(
+                    db, run_id, "architect", "ARCHITECT_COMPLETED",
+                    {"summary": plan.summary, "relevant_files": plan.relevant_files}
+                )
             logger.info("ArchitectAgent analysis complete. Relevant files: %s", plan.relevant_files)
             return plan
 

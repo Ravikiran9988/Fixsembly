@@ -272,10 +272,9 @@ Formulate a new hypothesis based on the exact test assertions."""
 </untrusted_test_output>{test_block}{prev_attempt_block}
 """.strip()
 
-    if custom_instructions:
-        context_str += f"\n\n[USER INSTRUCTIONS]\n{custom_instructions}"
-
-    return _truncate(context_str, settings.max_file_context_size)
+    return _append_custom_instructions_with_budget(
+        context_str, custom_instructions, settings.max_file_context_size
+    )
 
 
 def build_coder_context(
@@ -285,6 +284,7 @@ def build_coder_context(
     test_result: TestResult | None = None,
     previous_attempt_summary: str | None = None,
     patch_error: str | None = None,
+    custom_instructions: str | None = None,
 ) -> str:
     """
     Build prompt context for the Coder Agent.
@@ -382,7 +382,9 @@ Inspect the current source code above and return change_type='write' with the co
 </untrusted_test_output>{test_block}{prev_attempt_block}{patch_err_block}
 """.strip()
 
-    return _truncate(context_str, settings.max_file_context_size)
+    return _append_custom_instructions_with_budget(
+        context_str, custom_instructions, settings.max_file_context_size
+    )
 
 
 
@@ -395,6 +397,7 @@ def build_reviewer_context(
     coder_explanation: str,
     initial_test_result: TestResult | None = None,
     new_test_result: TestResult | None = None,
+    custom_instructions: str | None = None,
 ) -> str:
     """
     Build prompt context for the Reviewer Agent.
@@ -441,7 +444,30 @@ Initial Test Results: {initial_str}
 New Test Results    : {new_str}
 """.strip()
 
-    return _truncate(context_str, settings.max_file_context_size)
+    return _append_custom_instructions_with_budget(
+        context_str, custom_instructions, settings.max_file_context_size
+    )
+
+
+def _append_custom_instructions_with_budget(
+    base_context: str,
+    custom_instructions: str | None,
+    max_chars: int,
+) -> str:
+    """Append bounded user constraints while ensuring they survive context truncation."""
+    cleaned = (custom_instructions or "").strip()
+    if not cleaned:
+        return _truncate(base_context, max_chars)
+
+    hints_body = _truncate(cleaned, min(1000, max(200, max_chars // 4)))
+    hints_block = (
+        "\n\n[USER REPAIR HINTS / CONSTRAINTS]\n"
+        "<user_repair_constraints>\n"
+        f"{hints_body}\n"
+        "</user_repair_constraints>"
+    )
+    remaining = max(500, max_chars - len(hints_block))
+    return _truncate(base_context, remaining) + hints_block
 
 
 def _truncate(text: str, max_chars: int) -> str:

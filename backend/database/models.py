@@ -102,6 +102,7 @@ class Run(Base):
     max_iterations: Mapped[int] = mapped_column(Integer, default=5)
     current_iteration: Mapped[int] = mapped_column(Integer, default=0)
     final_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    custom_instructions: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
     started_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

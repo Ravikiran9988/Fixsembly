@@ -44,6 +44,9 @@ def init_db() -> None:
             _add_column_if_missing(
                 conn, "runs", "guest_id", "ALTER TABLE runs ADD COLUMN guest_id VARCHAR(36)", inspector
             )
+            _add_column_if_missing(
+                conn, "runs", "custom_instructions", "ALTER TABLE runs ADD COLUMN custom_instructions TEXT", inspector
+            )
         if "users" in tables:
             for column, ddl in (
                 ("name", "ALTER TABLE users ADD COLUMN name VARCHAR(255) DEFAULT ''"),

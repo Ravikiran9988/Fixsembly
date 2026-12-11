@@ -20,7 +20,7 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.responses import StreamingResponse
@@ -106,6 +106,11 @@ router = APIRouter(prefix=f"{settings.api_prefix}/runs", tags=["runs"])
 class RunCreateRequest(BaseModel):
     project_id: str = Field(description="ID of an uploaded project")
     max_iterations: int = Field(default=5, ge=1, le=10)
+    custom_instructions: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="Optional user hints or constraints for the repair agents",
+    )
 
 
 class RunResponse(BaseModel):
@@ -118,6 +123,7 @@ class RunResponse(BaseModel):
     started_at: str | None = None
     finished_at: str | None = None
     final_summary: str | None = None
+    custom_instructions: str | None = None
     initial_test_results: dict | None = None
 
 
@@ -209,7 +215,14 @@ def _get_run_or_404(run_id: str, db: Session) -> Run:
 
 def _check_run_access(run: Run, current_user: User | None) -> None:
     """Ensure that the authenticated user owns this run, or is superuser."""
-    if current_user is not None and not current_user.is_superuser:
+    if current_user is None:
+        if run.user_id is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to access this repair run",
+            )
+        return
+    if not current_user.is_superuser:
         if run.user_id is not None and run.user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -266,6 +279,7 @@ def create_run(
     # ── Create Run record ─────────────────────────────────────────────────────
     now = datetime.now(timezone.utc)
     guest_id = project.guest_id if project else None
+    cleaned_instructions = (body.custom_instructions or "").strip() or None
     run = Run(
         user_id=current_user.id if current_user else None,
         guest_id=guest_id if current_user is None else None,
@@ -273,6 +287,7 @@ def create_run(
         status="running",
         max_iterations=body.max_iterations,
         current_iteration=1,
+        custom_instructions=cleaned_instructions,
         started_at=now,
     )
     db.add(run)
@@ -344,6 +359,7 @@ def create_run(
         created_at=run.created_at.isoformat(),
         started_at=run.started_at.isoformat() if run.started_at else None,
         finished_at=run.finished_at.isoformat() if run.finished_at else None,
+        custom_instructions=run.custom_instructions,
         initial_test_results=result.model_dump(),
     )
 
@@ -355,6 +371,7 @@ def create_run(
 )
 def start_repair_loop(
     run_id: str,
+    request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_current_user),
@@ -379,22 +396,74 @@ def start_repair_loop(
 
     run.status = "running"
     run.started_at = datetime.now(timezone.utc)
+    run.finished_at = None
+    run.final_summary = None
+
+    has_init_ev = (
+        db.query(Event)
+        .filter(Event.run_id == run.id, Event.event_type == "INITIAL_TEST_COMPLETED")
+        .first()
+    )
+    if not has_init_ev:
+        baseline_it = (
+            db.query(Iteration)
+            .filter(Iteration.run_id == run.id, Iteration.iteration_number == 1)
+            .first()
+        )
+        t_res = (baseline_it.test_results or {}) if baseline_it else {}
+        passed_n = int(t_res.get("passed", baseline_it.tests_passed or 0) if baseline_it else 0)
+        failed_n = int(t_res.get("failed", baseline_it.tests_failed or 0) if baseline_it else 0)
+        exit_c = int(t_res.get("exit_code", 1 if failed_n else 0))
+        _emit_event(
+            db,
+            run.id,
+            "tester",
+            "INITIAL_TEST_COMPLETED",
+            {
+                "node": "initial_test",
+                "agent": "Test Agent",
+                "phase": "Repository Assessment",
+                "description": (
+                    f"Initial assessment completed: {passed_n} passed, {failed_n} failed "
+                    f"(Pytest exit code {exit_c})."
+                ),
+                "exit_code": exit_c,
+                "passed": passed_n,
+                "failed": failed_n,
+                "duration": t_res.get("duration", 0.0),
+            },
+            iteration=0,
+        )
+
     db.commit()
 
     provider = get_llm_provider()
 
+    resolved_id = run.id
+    run_custom_instructions = run.custom_instructions
+    app_ref = request.app
+
     # Launch graph repair asynchronously
     def _async_repair():
-        from backend.database.session import SessionLocal
-        bg_db = SessionLocal()
+        db_override = getattr(app_ref, "dependency_overrides", {}).get(get_db)
+        bg_db: Session | None = None
+        if db_override:
+            try:
+                bg_db = next(db_override())
+            except Exception:
+                bg_db = None
+        if bg_db is None:
+            session_factory = getattr(getattr(app_ref, "state", None), "db_session_factory", SessionLocal)
+            bg_db = session_factory()
         try:
             run_repair_workflow(
-                run_id=run_id,
+                run_id=resolved_id,
                 workspace_id=workspace.workspace_id,
                 project_path=project_path,
                 llm_provider=provider,
                 db=bg_db,
                 max_iterations=run.max_iterations,
+                custom_instructions=run_custom_instructions,
             )
         finally:
             bg_db.close()
@@ -402,7 +471,7 @@ def start_repair_loop(
     background_tasks.add_task(_async_repair)
 
     return {
-        "run_id": run_id,
+        "run_id": resolved_id,
         "status": "running",
         "message": "Self-healing repair graph launched in background.",
     }
@@ -748,10 +817,23 @@ def get_run_status(
         "tests_passed": tests_passed,
         "review_approved": review_approved,
         "final_summary": run.final_summary,
+        "custom_instructions": run.custom_instructions,
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "elapsed_seconds": elapsed_sec,
     }
+
+
+def _open_stream_db(request: Request) -> Session:
+    """Resolve the DB session respecting FastAPI dependency overrides and app factories."""
+    db_override = getattr(request.app, "dependency_overrides", {}).get(get_db)
+    if db_override:
+        try:
+            return next(db_override())
+        except Exception:
+            pass
+    session_factory = getattr(getattr(request.app, "state", None), "db_session_factory", SessionLocal)
+    return session_factory()
 
 
 @router.get(
@@ -760,18 +842,30 @@ def get_run_status(
 )
 async def stream_run_status(
     run_id: str,
+    request: Request,
     current_user: User | None = Depends(get_optional_current_user),
 ):
     """
     Server-Sent Events endpoint streaming real-time status and telemetry
     to the Fixsembly React client.
     """
+    check_db = _open_stream_db(request)
+    try:
+        existing_run = resolve_run(check_db, run_id)
+        if existing_run:
+            _check_run_access(existing_run, current_user)
+    finally:
+        check_db.close()
+
     async def event_generator():
         consecutive_terminal = 0
         last_snapshot_str = None
 
         while True:
-            db = SessionLocal()
+            if await request.is_disconnected():
+                break
+
+            db = _open_stream_db(request)
             try:
                 run = resolve_run(db, run_id)
                 if not run:
@@ -779,7 +873,7 @@ async def stream_run_status(
                     break
 
                 _check_run_access(run, current_user)
-                status_data = get_run_status(run_id, db, current_user)
+                status_data = get_run_status(run.id, db, current_user)
                 snapshot_str = json.dumps(status_data)
 
                 # Only emit if status changed or every 2 iterations to reduce network noise
@@ -880,7 +974,9 @@ def list_runs(
     List historical repair runs with status, project metadata, and summary metrics.
     """
     query = db.query(Run)
-    if current_user is not None and not current_user.is_superuser:
+    if current_user is None:
+        query = query.filter(Run.user_id.is_(None))
+    elif not current_user.is_superuser:
         query = query.filter(Run.user_id == current_user.id)
     runs = (
         query
@@ -905,7 +1001,9 @@ def list_active_runs(
     List currently active (running or pending) repair runs.
     """
     query = db.query(Run).filter(Run.status.in_(("running", "pending")))
-    if current_user is not None and not current_user.is_superuser:
+    if current_user is None:
+        query = query.filter(Run.user_id.is_(None))
+    elif not current_user.is_superuser:
         query = query.filter(Run.user_id == current_user.id)
     runs = (
         query
@@ -931,7 +1029,9 @@ def list_history_runs(
     List historical repair runs with optional status filtering.
     """
     query = db.query(Run)
-    if current_user is not None and not current_user.is_superuser:
+    if current_user is None:
+        query = query.filter(Run.user_id.is_(None))
+    elif not current_user.is_superuser:
         query = query.filter(Run.user_id == current_user.id)
     if status:
         query = query.filter(Run.status == status)
@@ -967,6 +1067,7 @@ def get_run(
         started_at=_dt(run.started_at),
         finished_at=_dt(run.finished_at),
         final_summary=run.final_summary,
+        custom_instructions=run.custom_instructions,
     )
 
 
@@ -1104,12 +1205,7 @@ def download_repaired_project(
     * The archive is built entirely in memory — no temporary files on disk.
     """
     # ── Verify run exists ─────────────────────────────────────────────────────
-    run = db.get(Run, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Run {run_id!r} not found.",
-        )
+    run = _get_run_or_404(run_id, db)
 
     _check_run_access(run, current_user)
 
@@ -1200,20 +1296,21 @@ def download_repaired_project(
             zf.write(resolved, arcname)
             file_count += 1
 
+    resolved_id = run.id
     logger.info(
         "Download: created in-memory ZIP for run=%s (%d files, %d bytes)",
-        run_id, file_count, buf.tell(),
+        resolved_id, file_count, buf.tell(),
     )
 
     buf.seek(0)
-    filename = f"fixsembly-repaired-{run_id}.zip"
+    filename = f"fixsembly-repaired-{resolved_id}.zip"
 
     return StreamingResponse(
         content=buf,
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Fixsembly-Run-Id": run_id,
+            "X-Fixsembly-Run-Id": resolved_id,
             "X-Fixsembly-File-Count": str(file_count),
         },
     )

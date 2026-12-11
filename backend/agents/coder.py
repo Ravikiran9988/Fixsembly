@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from backend.agents.policies import PolicyViolationError, check_file_modification_policy
 from backend.agents.prompts.coder import SYSTEM_PROMPT, TASK_PROMPT_TEMPLATE
 from backend.agents.schemas import ArchitecturePlan, CodeChange, PatchApplicationError
-from backend.context.builder import build_coder_context
+from backend.context.builder import _append_custom_instructions_with_budget, build_coder_context
 from backend.core.config import settings
 from backend.core.logging import get_logger
 from backend.database.models import Event
@@ -59,12 +59,15 @@ class CoderAgent:
         allow_test_modification: bool = False,
         previous_attempt_summary: str | None = None,
         patch_error: str | None = None,
+        emit_lifecycle_events: bool = True,
+        custom_instructions: str | None = None,
     ) -> CodeChange:
         """
         Generate a CodeChange schema from context, evaluate security policies,
         and apply the modification to the project workspace.
         """
-        _emit_agent_event(db, run_id, "coder", "CODER_STARTED")
+        if emit_lifecycle_events:
+            _emit_agent_event(db, run_id, "coder", "CODER_STARTED")
         logger.info(
             "[CODER START] run_id=%s workspace=%s relevant_files=%s patch_error=%s",
             run_id, workspace.workspace_id, plan.relevant_files, patch_error,
@@ -77,6 +80,7 @@ class CoderAgent:
             test_result=test_result,
             previous_attempt_summary=previous_attempt_summary,
             patch_error=patch_error,
+            custom_instructions=custom_instructions,
         )
 
         prompt = TASK_PROMPT_TEMPLATE.format(context=context)
@@ -178,6 +182,9 @@ Do not modify tests.
 
 Produce only the CodeChange object required by the schema.
 """.strip()
+                    recovery_prompt = _append_custom_instructions_with_budget(
+                        recovery_prompt, custom_instructions, settings.max_file_context_size
+                    )
                     try:
                         recovered = self.llm.generate_structured(
                             schema=CodeChange,
@@ -270,6 +277,9 @@ Do not modify tests.
 
 Return only the required CodeChange JSON.
 """.strip()
+            noop_recovery_prompt = _append_custom_instructions_with_budget(
+                noop_recovery_prompt, custom_instructions, settings.max_file_context_size
+            )
             try:
                 recovered = self.llm.generate_structured(
                     schema=CodeChange,
@@ -308,15 +318,16 @@ Return only the required CodeChange JSON.
             run_id, change.file_path, change.change_type, diff_res.changed_files,
         )
 
-        _emit_agent_event(
-            db, run_id, "coder", "CODER_COMPLETED",
-            {
-                "file_path": change.file_path,
-                "change_type": change.change_type,
-                "explanation": change.explanation,
-                "changed_files": diff_res.changed_files,
-            }
-        )
+        if emit_lifecycle_events:
+            _emit_agent_event(
+                db, run_id, "coder", "CODER_COMPLETED",
+                {
+                    "file_path": change.file_path,
+                    "change_type": change.change_type,
+                    "explanation": change.explanation,
+                    "changed_files": diff_res.changed_files,
+                }
+            )
         logger.info(
             "[CODER COMPLETE] run_id=%s successfully applied %s to %s",
             run_id, change.change_type, change.file_path,

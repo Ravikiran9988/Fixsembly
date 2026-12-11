@@ -353,6 +353,17 @@ export default function RepairStudio() {
         </div>
       )}
 
+      {statusData?.custom_instructions && (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-[#0b111e] px-4 py-2.5 flex items-start gap-2.5 text-xs">
+          <span className="font-mono text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-brand-500/10 text-brand-700 dark:text-brand-300 border border-brand-500/25 shrink-0 mt-0.5">
+            Hints
+          </span>
+          <p className="text-slate-700 dark:text-slate-300 leading-relaxed break-words">
+            {statusData.custom_instructions}
+          </p>
+        </div>
+      )}
+
       {!loadError && <AgentStepper statusData={statusData} />}
 
       {!loadError && iterationTabs.length > 0 && (

@@ -12,6 +12,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.agents.architect import ArchitectAgent
@@ -54,8 +55,14 @@ def _is_run_cancelled(run_id: str, db: Session | None) -> bool:
     if not db or not run_id:
         return False
     try:
-        run_rec = db.get(Run, run_id)
-        return bool(run_rec and run_rec.status == "cancelled")
+        # Close any stale read-only snapshot (SQLite WAL + expire_on_commit=False)
+        if not (db.new or db.dirty or db.deleted):
+            db.rollback()
+        db.expire_all()
+        current_status = db.execute(
+            select(Run.status).where(Run.id == run_id)
+        ).scalar_one_or_none()
+        return current_status == "cancelled"
     except Exception:
         return False
 
@@ -244,6 +251,8 @@ def architect_node(
             db=db,
             cached_project_structure=cached_struct,
             previous_attempt_summary=prev_summary,
+            emit_lifecycle_events=False,
+            custom_instructions=state.get("custom_instructions"),
         )
     except QuotaExhaustedError as exc:
         err_msg = str(exc)
@@ -361,6 +370,8 @@ def coder_node(
             db=db,
             previous_attempt_summary=prev_summary,
             patch_error=prev_patch_err,
+            emit_lifecycle_events=False,
+            custom_instructions=state.get("custom_instructions"),
         )
     except QuotaExhaustedError as exc:
         err_msg = str(exc)
@@ -502,6 +513,10 @@ def coder_node(
     )
 
     change_dict = change.model_dump()
+    change_dict["git_diff"] = diff_res.diff
+    change_dict["changed_files"] = diff_res.changed_files
+    change_dict["additions"] = diff_res.additions
+    change_dict["deletions"] = diff_res.deletions
     upsert_iteration(
         db=db,
         run_id=run_id,
@@ -750,6 +765,8 @@ def reviewer_node(
             run_id=run_id,
             db=db,
             git_diff=cached_diff,
+            emit_lifecycle_events=False,
+            custom_instructions=state.get("custom_instructions"),
         )
     except QuotaExhaustedError as exc:
         err_msg = str(exc)
