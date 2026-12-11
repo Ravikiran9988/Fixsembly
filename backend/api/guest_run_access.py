@@ -48,6 +48,12 @@ class GuestRunAccessMiddleware:
         guest_session_id = headers.get("x-guest-session-id")
         guest_name = headers.get("x-guest-name") or "Guest User"
         legacy_local_guest = not guest_session_id and not settings.is_production
+        if settings.is_production and guest_session_id and len(guest_session_id) < 32:
+            await JSONResponse(
+                {"detail": "Guest session IDs must contain at least 32 characters."},
+                status_code=401,
+            )(scope, receive, send)
+            return
         if not guest_session_id:
             if settings.is_production:
                 await JSONResponse(
