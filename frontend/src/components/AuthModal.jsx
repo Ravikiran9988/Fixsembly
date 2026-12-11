@@ -1,6 +1,16 @@
-import { useState, useEffect } from 'react';
-import { X, Lock, Mail, User, ShieldCheck, ArrowRight } from 'lucide-react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { X, Lock, Mail, User, ShieldCheck, ArrowRight, Loader2, RefreshCw } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { getSystemHealth } from '../api/auth';
+
+const WAKEUP_SECONDS = 50;
+
+function formatCountdown(totalSeconds) {
+  const s = Math.max(0, Number(totalSeconds) || 0);
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
 
 export default function AuthModal({ isOpen, onClose, onSuccess }) {
   const [tab, setTab] = useState('guest');
@@ -11,8 +21,66 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
   const [guestNameInput, setGuestNameInput] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [engineStatus, setEngineStatus] = useState('waking');
+  const [secondsLeft, setSecondsLeft] = useState(WAKEUP_SECONDS);
+  const [isProbing, setIsProbing] = useState(false);
+  const probeLockRef = useRef(false);
 
   const { login, register, enterAsGuest } = useAuth();
+
+  const pingBackend = useCallback(async () => {
+    if (probeLockRef.current) return false;
+    probeLockRef.current = true;
+    setIsProbing(true);
+    try {
+      const h = await getSystemHealth();
+      if (h?.status === 'ok') {
+        setEngineStatus('ready');
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      probeLockRef.current = false;
+      setIsProbing(false);
+    }
+  }, []);
+
+  const handleRestartWakeup = useCallback(() => {
+    setEngineStatus('waking');
+    setSecondsLeft(WAKEUP_SECONDS);
+    pingBackend();
+  }, [pingBackend]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    handleRestartWakeup();
+    return undefined;
+  }, [isOpen, handleRestartWakeup]);
+
+  useEffect(() => {
+    if (!isOpen || engineStatus !== 'waking') return undefined;
+
+    const tick = setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          setEngineStatus('offline');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    const poll = setInterval(() => {
+      pingBackend();
+    }, 3000);
+
+    return () => {
+      clearInterval(tick);
+      clearInterval(poll);
+    };
+  }, [isOpen, engineStatus, pingBackend]);
 
   const completeAuthentication = () => {
     if (onSuccess) onSuccess();
@@ -118,6 +186,54 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           <p className="text-xs text-slate-600 dark:text-slate-300">
             Enter immediately as a guest engineer or sign in to preserve run history across sessions.
           </p>
+
+          {engineStatus === 'ready' ? (
+            <div className="mt-3.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200 font-medium">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
+                <span>Backend engine online</span>
+              </div>
+              <span className="font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
+                Ready
+              </span>
+            </div>
+          ) : (
+            <div className="mt-3.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090d16] p-3 space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
+                  {engineStatus === 'waking' ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-600 dark:text-brand-400 shrink-0" />
+                  ) : (
+                    <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {engineStatus === 'waking'
+                      ? `Waking up backend — ${secondsLeft}s left`
+                      : 'Backend did not respond'}
+                  </span>
+                </div>
+                <span className="font-mono font-semibold text-slate-700 dark:text-slate-300 tabular-nums">
+                  {formatCountdown(secondsLeft)}
+                </span>
+              </div>
+
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                {engineStatus === 'waking'
+                  ? 'Connecting to FastAPI backend...'
+                  : 'Server may still be waking from cold start. Click Retry to probe again.'}
+              </p>
+
+              <button
+                type="button"
+                onClick={handleRestartWakeup}
+                disabled={isProbing}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-medium text-slate-700 dark:text-slate-200 transition disabled:opacity-55 disabled:cursor-not-allowed"
+              >
+                <RefreshCw className={`h-3 w-3 ${isProbing ? 'animate-spin' : ''}`} />
+                <span>Wake up / Retry connection</span>
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-3 gap-1 bg-slate-200/70 dark:bg-[#090d16] p-1 rounded-md border border-slate-200 dark:border-slate-800 mt-4 text-xs font-medium" role="tablist">
             {[

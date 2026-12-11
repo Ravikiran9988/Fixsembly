@@ -3,14 +3,13 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { Moon, Sun, ArrowRight, LogOut, Menu, X } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { getSystemHealth } from '../api/auth';
 import { FixsemblyWordmark } from '../assets/logo';
 
 const publicLinks = [
   { name: 'How it works', to: '/#how-it-works', hash: '#how-it-works' },
   { name: 'Features', to: '/#features', hash: '#features' },
+  { name: 'Security', to: '/#trust', hash: '#trust' },
   { name: 'Docs', to: '/docs', hash: null },
-  { name: 'Health', to: '/health', hash: null },
 ];
 
 export default function Navbar({
@@ -23,28 +22,7 @@ export default function Navbar({
   const { isDark, toggleTheme } = useTheme();
   const location = useLocation();
   const navigate = useNavigate();
-  const [backendOnline, setBackendOnline] = useState(false);
   const [publicMenuOpen, setPublicMenuOpen] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    const check = () => {
-      getSystemHealth()
-        .then((h) => {
-          if (active) setBackendOnline(h.status === 'ok');
-        })
-        .catch(() => {
-          if (active) setBackendOnline(false);
-        });
-    };
-
-    check();
-    const interval = setInterval(check, 15000);
-    return () => {
-      active = false;
-      clearInterval(interval);
-    };
-  }, []);
 
   useEffect(() => {
     setPublicMenuOpen(false);
@@ -134,22 +112,6 @@ export default function Navbar({
 
         {/* Right utility actions */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          <div
-            className={`inline-flex items-center gap-1.5 text-[11px] font-sans font-medium px-2.5 py-1 rounded-md border ${
-              backendOnline
-                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-600/30 dark:border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-600/30 dark:border-rose-500/30'
-            }`}
-            title={backendOnline ? 'FastAPI engine reachable' : 'Waiting for backend /health response'}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${backendOnline ? 'bg-emerald-500' : 'bg-rose-500'}`}
-              aria-hidden="true"
-            />
-            <span className="sm:hidden">{backendOnline ? 'Online' : 'Offline'}</span>
-            <span className="hidden sm:inline">{backendOnline ? 'Engine Online' : 'Engine Offline'}</span>
-          </div>
-
           <button
             type="button"
             onClick={toggleTheme}

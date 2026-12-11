@@ -433,7 +433,15 @@ export default function Landing({ onOpenAuthModal }) {
               <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-[#090d16] overflow-hidden">
                 <div className="px-3.5 py-2 border-b border-slate-800 bg-[#0b111e] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
                   <span>{activeStudio.caption}</span>
-                  <span className="text-emerald-400">REAL STUDIO CAPTURE</span>
+                  <span
+                    className={
+                      !brokenScreenshots[activeStudio.id]
+                        ? 'text-emerald-400'
+                        : 'text-amber-300'
+                    }
+                  >
+                    {!brokenScreenshots[activeStudio.id] ? 'REAL STUDIO CAPTURE' : 'STRUCTURED PREVIEW'}
+                  </span>
                 </div>
 
                 {!brokenScreenshots[activeStudio.id] ? (
