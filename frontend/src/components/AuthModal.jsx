@@ -1,17 +1,27 @@
-import { useState } from 'react';
-import { X, Lock, Mail, User, ShieldCheck, Sparkles, Key } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { X, Lock, Mail, User, ShieldCheck, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 export default function AuthModal({ isOpen, onClose }) {
-  const [tab, setTab] = useState('guest'); // 'guest' | 'login' | 'register'
+  const [tab, setTab] = useState('guest');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [nickname, setNickname] = useState('');
   const [guestNameInput, setGuestNameInput] = useState('');
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
   const { login, register, enterAsGuest } = useAuth();
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -37,7 +47,7 @@ export default function AuthModal({ isOpen, onClose }) {
       await login(email, password);
       onClose();
     } catch (err) {
-      setError(err.message || 'Invalid credentials');
+      setError(err.message || 'Invalid email or password');
     } finally {
       setIsLoading(false);
     }
@@ -45,10 +55,24 @@ export default function AuthModal({ isOpen, onClose }) {
 
   const handleRegisterSubmit = async (e) => {
     e.preventDefault();
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
     setIsLoading(true);
     setError('');
     try {
-      await register(email, password, nickname);
+      await register({
+        email,
+        password,
+        confirmPassword,
+        nickname: nickname.trim() || undefined,
+      });
+      await login(email, password);
       onClose();
     } catch (err) {
       setError(err.message || 'Registration failed');
@@ -57,62 +81,69 @@ export default function AuthModal({ isOpen, onClose }) {
     }
   };
 
+  const inputClass =
+    'w-full bg-slate-50 dark:bg-[#090d16] border border-slate-300 dark:border-slate-700 rounded-md px-3 py-2.5 text-sm text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 transition';
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden relative">
-        {/* Close Button */}
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+    >
+      <div className="w-full max-w-md rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-2xl overflow-hidden relative">
         <button
+          type="button"
           onClick={onClose}
-          className="absolute top-4 right-4 p-1 rounded-lg text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+          className="absolute top-3.5 right-3.5 inline-flex h-9 w-9 items-center justify-center rounded-md text-slate-500 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+          aria-label="Close portal dialog"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button>
 
-        {/* Modal Header */}
-        <div className="p-6 pb-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50">
-          <div className="flex items-center gap-2 mb-2">
-            <div className="h-8 w-8 rounded-lg bg-brand-500/15 border border-brand-500/30 flex items-center justify-center text-brand-600 dark:text-brand-400">
+        <div className="p-6 pb-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b111e]">
+          <div className="flex items-center gap-2.5 mb-1.5">
+            <div className="h-8 w-8 rounded-md bg-brand-500/15 border border-brand-500/30 flex items-center justify-center text-brand-600 dark:text-brand-400">
               <ShieldCheck className="h-4 w-4" />
             </div>
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">Fixsembly Portal</h3>
+            <h3 id="auth-modal-title" className="font-display text-base font-bold text-slate-900 dark:text-slate-50">
+              Fixsembly Studio Access
+            </h3>
           </div>
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Start autonomous self-healing repairs with guest or authenticated access.
+          <p className="text-xs text-slate-600 dark:text-slate-300">
+            Enter immediately as a guest engineer or sign in to preserve run history across sessions.
           </p>
 
-          {/* Tab Selector */}
-          <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-800 mt-4 text-xs font-medium">
-            <button
-              onClick={() => { setTab('guest'); setError(''); }}
-              className={`py-1.5 rounded-lg transition ${
-                tab === 'guest' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Guest Access
-            </button>
-            <button
-              onClick={() => { setTab('login'); setError(''); }}
-              className={`py-1.5 rounded-lg transition ${
-                tab === 'login' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Sign In
-            </button>
-            <button
-              onClick={() => { setTab('register'); setError(''); }}
-              className={`py-1.5 rounded-lg transition ${
-                tab === 'register' ? 'bg-brand-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-              }`}
-            >
-              Register
-            </button>
+          <div className="grid grid-cols-3 gap-1 bg-slate-200/70 dark:bg-[#090d16] p-1 rounded-md border border-slate-200 dark:border-slate-800 mt-4 text-xs font-medium" role="tablist">
+            {[
+              { id: 'guest', label: 'Guest Access' },
+              { id: 'login', label: 'Sign In' },
+              { id: 'register', label: 'Register' },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="tab"
+                aria-selected={tab === item.id}
+                onClick={() => {
+                  setTab(item.id);
+                  setError('');
+                }}
+                className={`py-1.5 rounded transition ${
+                  tab === item.id
+                    ? 'bg-brand-600 text-white font-semibold'
+                    : 'text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Modal Body */}
         <div className="p-6">
           {error && (
-            <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 text-xs">
+            <div className="mb-4 p-3 rounded-md bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs" role="alert">
               {error}
             </div>
           )}
@@ -120,63 +151,70 @@ export default function AuthModal({ isOpen, onClose }) {
           {tab === 'guest' && (
             <form onSubmit={handleGuestSubmit} className="space-y-4">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
-                  Guest Call Sign / Name
+                <label htmlFor="guest-call-sign" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                  Engineer Call Sign
                 </label>
                 <div className="relative">
-                  <User className="h-4 w-4 text-slate-500 absolute left-3 top-2.5" />
+                  <User className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
                   <input
+                    id="guest-call-sign"
                     type="text"
-                    placeholder="e.g. Alex Engineer"
+                    placeholder="Guest Engineer"
                     value={guestNameInput}
                     onChange={(e) => setGuestNameInput(e.target.value)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-brand-500 transition"
+                    className={`${inputClass} pl-9`}
                   />
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  No password required. Instant isolated workspace access.
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5">
+                  No password required. Creates an isolated guest workspace session.
                 </p>
               </div>
 
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full flex items-center justify-center gap-2 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-medium py-2.5 rounded-xl text-xs shadow-lg shadow-brand-500/20 transition disabled:opacity-50"
+                className="w-full min-h-[44px] flex items-center justify-center gap-2 bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-md text-xs transition disabled:opacity-50"
               >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{isLoading ? 'Entering...' : 'Enter Fixsembly Workspace'}</span>
+                <span>{isLoading ? 'Entering...' : 'Enter Repair Studio'}</span>
+                <ArrowRight className="h-3.5 w-3.5" />
               </button>
             </form>
           )}
 
           {tab === 'login' && (
-            <form onSubmit={handleLoginSubmit} className="space-y-3">
+            <form onSubmit={handleLoginSubmit} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Email</label>
+                <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Email
+                </label>
                 <div className="relative">
-                  <Mail className="h-4 w-4 text-slate-500 absolute left-3 top-2.5" />
+                  <Mail className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
                   <input
+                    id="login-email"
                     type="email"
                     required
                     placeholder="name@company.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-brand-500 transition"
+                    className={`${inputClass} pl-9`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Password</label>
+                <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Password
+                </label>
                 <div className="relative">
-                  <Lock className="h-4 w-4 text-slate-500 absolute left-3 top-2.5" />
+                  <Lock className="h-4 w-4 text-slate-400 absolute left-3 top-3" />
                   <input
+                    id="login-password"
                     type="password"
                     required
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-brand-500 transition"
+                    className={`${inputClass} pl-9`}
                   />
                 </div>
               </div>
@@ -184,9 +222,9 @@ export default function AuthModal({ isOpen, onClose }) {
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full bg-brand-600 hover:bg-brand-500 text-white font-medium py-2 rounded-xl text-xs shadow-md transition disabled:opacity-50 mt-2"
+                className="w-full min-h-[44px] bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-md text-xs transition disabled:opacity-50"
               >
-                {isLoading ? 'Authenticating...' : 'Sign In'}
+                {isLoading ? 'Signing in...' : 'Sign In'}
               </button>
             </form>
           )}
@@ -194,46 +232,75 @@ export default function AuthModal({ isOpen, onClose }) {
           {tab === 'register' && (
             <form onSubmit={handleRegisterSubmit} className="space-y-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Full Name / Nickname</label>
+                <label htmlFor="reg-nickname" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Name / Handle
+                </label>
                 <input
+                  id="reg-nickname"
                   type="text"
+                  minLength={2}
                   placeholder="Taylor Developer"
                   value={nickname}
                   onChange={(e) => setNickname(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-brand-500 transition"
+                  className={inputClass}
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Email</label>
+                <label htmlFor="reg-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                  Email
+                </label>
                 <input
+                  id="reg-email"
                   type="email"
                   required
                   placeholder="name@company.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-brand-500 transition"
+                  className={inputClass}
                 />
               </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Password</label>
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-slate-950 border border-slate-300 dark:border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-600 focus:outline-none focus:border-brand-500 transition"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="reg-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    Password
+                  </label>
+                  <input
+                    id="reg-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="Min 8 chars"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="reg-confirm-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-200 mb-1">
+                    Confirm Password
+                  </label>
+                  <input
+                    id="reg-confirm-password"
+                    type="password"
+                    required
+                    minLength={8}
+                    placeholder="Repeat password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className={inputClass}
+                  />
+                </div>
               </div>
 
               <button
                 type="submit"
                 disabled={isLoading}
-                className="w-full bg-brand-600 hover:bg-brand-500 text-white font-medium py-2 rounded-xl text-xs shadow-md transition disabled:opacity-50 mt-2"
+                className="w-full min-h-[44px] bg-brand-600 hover:bg-brand-500 text-white font-semibold py-2.5 rounded-md text-xs transition disabled:opacity-50 mt-1"
               >
-                {isLoading ? 'Creating Account...' : 'Register Account'}
+                {isLoading ? 'Creating Account...' : 'Create Account'}
               </button>
             </form>
           )}

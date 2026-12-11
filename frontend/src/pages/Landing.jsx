@@ -1,35 +1,214 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
-  ShieldCheck,
-  Sparkles,
-  Code2,
-  FlaskConical,
   ArrowRight,
-  CheckCircle2,
-  Terminal,
-  Zap,
-  Cpu,
-  Play,
-  Layers,
-  ChevronRight,
-  GitCommit,
   Check,
-  FileCode2,
-  UploadCloud,
-  FileCheck,
-  History,
   ExternalLink,
+  Lock,
+  Play,
+  ShieldCheck,
+  Terminal as TerminalIcon,
+  Loader2,
   BookOpen,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { loadDemoProject } from '../api/projects';
+import { createRun, startRepair } from '../api/runs';
+import { useToast } from '../context/ToastContext';
 import { FixsemblyIcon } from '../assets/logo';
 
-export default function Landing({ onOpenAuthModal }) {
+const ASSAY_WELLS = [
+  {
+    id: 'baseline',
+    coord: 'WELL A1 · BASELINE',
+    badge: 'FAIL · EXIT 1',
+    title: 'test_subtract / multiply / divide',
+    summary: 'assert subtract(5, 3) == 2 → 8 (3 failed)',
+    restBorder: 'border-rose-500/40 dark:border-rose-500/45 hover:border-rose-500/75',
+    selectedBorder: 'border-rose-500 dark:border-rose-400 bg-rose-500/[0.06]',
+    badgeClass: 'text-rose-700 dark:text-rose-300 bg-rose-500/10 border-rose-500/35',
+    dotClass: 'bg-rose-500',
+    inspection: {
+      heading: 'Baseline Pytest Tracebacks',
+      status: 'EXIT CODE 1 · 3 FAILED',
+      leftTitle: 'test_calculator.py (Immutable Assertions)',
+      leftLines: [
+        { type: 'ctx', gutter: ' ', text: 'def test_subtract():' },
+        { type: 'del', gutter: '>', text: '    assert subtract(5, 3) == 2   # Actual: 8' },
+        { type: 'ctx', gutter: ' ', text: 'def test_multiply():' },
+        { type: 'del', gutter: '>', text: '    assert multiply(3, 4) == 12  # Actual: 81' },
+        { type: 'ctx', gutter: ' ', text: 'def test_divide():' },
+        { type: 'del', gutter: '>', text: '    with pytest.raises(ValueError): divide(5, 0)' },
+      ],
+      rightTitle: 'OS Subprocess Assessment',
+      rightLines: [
+        { tone: 'muted', text: '$ pytest test_calculator.py -v' },
+        { tone: 'pass', text: 'test_add ............................ PASSED' },
+        { tone: 'fail', text: 'test_subtract ....................... FAILED (AssertionError)' },
+        { tone: 'fail', text: 'test_multiply ....................... FAILED (AssertionError)' },
+        { tone: 'fail', text: 'test_divide ......................... FAILED (ZeroDivisionError)' },
+        { tone: 'summary-fail', text: '3 failed, 1 passed — Routed to Architect Agent' },
+      ],
+    },
+  },
+  {
+    id: 'architect',
+    coord: 'WELL A2 · ARCHITECT',
+    badge: 'TRACED',
+    title: 'calculator.py:15,20,25',
+    summary: 'Read-only trace isolates 3 operator & guard defects',
+    restBorder: 'border-sky-500/40 dark:border-sky-500/45 hover:border-sky-500/75',
+    selectedBorder: 'border-sky-500 dark:border-sky-400 bg-sky-500/[0.06]',
+    badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/10 border-sky-500/35',
+    dotClass: 'bg-sky-500',
+    inspection: {
+      heading: 'Architect Root-Cause Plan',
+      status: 'READ-ONLY · NO FILE WRITES',
+      leftTitle: 'ArchitecturePlan.target_files',
+      leftLines: [
+        { type: 'ctx', gutter: '·', text: 'Target: demo_projects/buggy_calculator/calculator.py' },
+        { type: 'del', gutter: '!', text: 'L17: subtract(a, b) returns a + b instead of a - b' },
+        { type: 'del', gutter: '!', text: 'L22: multiply(a, b) uses a**b exponentiation' },
+        { type: 'del', gutter: '!', text: 'L27: divide(a, b) lacks b == 0 ValueError guard' },
+      ],
+      rightTitle: 'Isolated Role Constraints',
+      rightLines: [
+        { tone: 'info', text: '[Architect] Read-only file tools enabled' },
+        { tone: 'info', text: '[Architect] Mapped calculator.py <- test_calculator.py' },
+        { tone: 'muted', text: '[Architect] Output: typed ArchitecturePlan schema' },
+        { tone: 'pass', text: '[Handoff] Targeted repair plan passed to Coder Agent' },
+      ],
+    },
+  },
+  {
+    id: 'coder',
+    coord: 'WELL B1 · CODER',
+    badge: 'TESTS LOCKED',
+    title: 'test_*.py Immutable',
+    summary: 'Unified patch confined strictly to calculator.py',
+    restBorder: 'border-brand-500/40 dark:border-brand-500/45 hover:border-brand-500/75',
+    selectedBorder: 'border-brand-600 dark:border-brand-400 bg-brand-500/[0.07]',
+    badgeClass: 'text-brand-700 dark:text-brand-300 bg-brand-500/10 border-brand-500/35',
+    dotClass: 'bg-brand-500',
+    inspection: {
+      heading: 'Coder Patch Plate (calculator.py)',
+      status: 'POLICY BOUND · TESTS IMMUTABLE',
+      leftTitle: 'demo_projects/buggy_calculator/calculator.py',
+      leftLines: [
+        { type: 'ctx', gutter: ' ', text: '@@ -15,13 +15,15 @@ def subtract(a: float, b: float):' },
+        { type: 'del', gutter: '-', text: '    return a + b' },
+        { type: 'add', gutter: '+', text: '    return a - b' },
+        { type: 'del', gutter: '-', text: '    return a**b' },
+        { type: 'add', gutter: '+', text: '    return a * b' },
+        { type: 'del', gutter: '-', text: '    return a / b' },
+        { type: 'add', gutter: '+', text: '    if b == 0: raise ValueError("Cannot divide by zero")' },
+        { type: 'add', gutter: '+', text: '    return a / b' },
+      ],
+      rightTitle: 'Anti-Tamper Policy Checks',
+      rightLines: [
+        { tone: 'info', text: 'test_calculator.py write attempt: BLOCKED BY POLICY' },
+        { tone: 'info', text: 'Workspace scope: /workspaces/<id>/buggy_calculator' },
+        { tone: 'pass', text: 'Git diff isolated to 1 source module (calculator.py)' },
+        { tone: 'muted', text: 'Handing workspace to Pytest verification subprocess...' },
+      ],
+    },
+  },
+  {
+    id: 'pytest',
+    coord: 'WELL B2 · PYTEST',
+    badge: 'EXIT 0',
+    title: '4 / 4 Assertions Passed',
+    summary: '0.38s subprocess pass · Reviewer low-risk sign-off',
+    restBorder: 'border-emerald-500/40 dark:border-emerald-500/45 hover:border-emerald-500/75',
+    selectedBorder: 'border-emerald-600 dark:border-emerald-400 bg-emerald-500/[0.06]',
+    badgeClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border-emerald-500/35',
+    dotClass: 'bg-emerald-500',
+    inspection: {
+      heading: 'Verified Repair & Reviewer Sign-Off',
+      status: '4 / 4 PASSED · EXIT 0',
+      leftTitle: 'calculator.py — Verified Unified Diff',
+      leftLines: [
+        { type: 'del', gutter: '-', text: '    return a + b    # subtract' },
+        { type: 'add', gutter: '+', text: '    return a - b' },
+        { type: 'del', gutter: '-', text: '    return a**b     # multiply' },
+        { type: 'add', gutter: '+', text: '    return a * b' },
+        { type: 'del', gutter: '-', text: '    return a / b    # divide' },
+        { type: 'add', gutter: '+', text: '    if b == 0: raise ValueError("Cannot divide by zero")' },
+        { type: 'add', gutter: '+', text: '    return a / b' },
+      ],
+      rightTitle: 'OS Subprocess Pytest + Audit',
+      rightLines: [
+        { tone: 'muted', text: '$ pytest test_calculator.py -v' },
+        { tone: 'pass', text: 'test_add ............................ PASSED' },
+        { tone: 'pass', text: 'test_subtract ....................... PASSED' },
+        { tone: 'pass', text: 'test_multiply ....................... PASSED' },
+        { tone: 'pass', text: 'test_divide ......................... PASSED' },
+        { tone: 'summary-pass', text: '4 passed in 0.38s (Exit Code: 0) · Reviewer: Approved' },
+      ],
+    },
+  },
+];
+
+const SEQUENCE_STEPS = [
+  {
+    step: '01',
+    name: 'Ingest Archive',
+    detail: 'Extract failing Python .zip (up to 50 MB) into an isolated ephemeral Git repository.',
+    invariant: 'Path traversal blocked',
+  },
+  {
+    step: '02',
+    name: 'Architect Diagnosis',
+    detail: 'Read-only inspection parses baseline pytest tracebacks into a structured ArchitecturePlan.',
+    invariant: 'Zero file mutations',
+  },
+  {
+    step: '03',
+    name: 'Coder Synthesis',
+    detail: 'Writes surgical unified diffs against source files while test files stay strictly immutable.',
+    invariant: 'test_*.py locked',
+  },
+  {
+    step: '04',
+    name: 'Pytest & Review Gate',
+    detail: 'Authoritative OS subprocess exit code 0 triggers Reviewer regression sign-off and .zip export.',
+    invariant: 'Exit code 0 required',
+  },
+];
+
+const POLICY_SPEC = [
+  {
+    label: 'Ground-Truth Gate',
+    value: 'Subprocess Pytest Exit Code',
+    detail: 'LLMs never declare tests passing. Only an OS subprocess exit code of 0 advances a run to Reviewer approval.',
+  },
+  {
+    label: 'Test File Immutability',
+    value: 'test_*.py & *_test.py Locked',
+    detail: 'Coder tool calls attempting to alter or weaken test assertions are blocked before disk write.',
+  },
+  {
+    label: 'Workspace Containment',
+    value: 'Ephemeral Git Sandboxes',
+    detail: 'All file operations resolve strictly under the run workspace root; relative path escapes fail closed.',
+  },
+  {
+    label: 'Stall Prevention',
+    value: 'Automated Loop Detector',
+    detail: 'Repeated identical failure signatures terminate early to prevent wasted tokens across 1–10 iterations.',
+  },
+];
+
+export default function Landing() {
   const { user, isGuest, enterAsGuest } = useAuth();
   const navigate = useNavigate();
+  const toast = useToast();
+
   const [quickName, setQuickName] = useState('');
-  const [activeTab, setActiveTab] = useState('diff'); // 'diff' | 'terminal' | 'flow'
+  const [selectedWellId, setSelectedWellId] = useState('pytest');
+  const [launchingDemo, setLaunchingDemo] = useState(false);
+
+  const activeWell = ASSAY_WELLS.find((w) => w.id === selectedWellId) || ASSAY_WELLS[3];
 
   const handleQuickStart = async (e) => {
     e?.preventDefault();
@@ -39,417 +218,413 @@ export default function Landing({ onOpenAuthModal }) {
     navigate('/repair/new');
   };
 
-  const handleLaunchDemo = async (demoName = 'calculator') => {
-    if (!user && !isGuest) {
-      await enterAsGuest('Guest Engineer');
+  const handleRunDemoDirectly = async () => {
+    if (launchingDemo) return;
+    setLaunchingDemo(true);
+    try {
+      if (!user && !isGuest) {
+        await enterAsGuest(quickName.trim() || 'Guest Engineer');
+      }
+      const uploadRes = await loadDemoProject();
+      const runRes = await createRun(uploadRes.project_id, 5);
+      await startRepair(runRes.run_id);
+      toast.success('Buggy Calculator repair launched');
+      navigate(`/repair/${runRes.run_id}`);
+    } catch (err) {
+      toast.info('Opening New Repair studio to launch the demo benchmark.');
+      navigate('/repair/new');
+    } finally {
+      setLaunchingDemo(false);
     }
-    navigate('/repair/new');
   };
 
   return (
-    <div className="relative pt-1 sm:pt-3 pb-16 overflow-hidden">
-      {/* Background Engineering Canvas & Radial Glow */}
-      <div className="absolute inset-0 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] dark:bg-[radial-gradient(#1e293b_1px,transparent_1px)] [background-size:24px_24px] opacity-40 dark:opacity-35 pointer-events-none" />
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[720px] h-[280px] bg-gradient-to-b from-brand-500/15 via-indigo-500/5 to-transparent blur-[90px] rounded-full pointer-events-none -z-10" />
+    <div className="bg-[#f4f6fa] dark:bg-[#090d16] text-slate-900 dark:text-slate-100">
+      {/* =========================================================
+          FIRST VIEWPORT: DARK-FIELD ASSAY PLATE
+         ========================================================= */}
+      <section className="border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 border-x border-slate-200 dark:border-slate-800">
+          {/* Left Dispatch Column */}
+          <div className="lg:col-span-6 p-6 sm:p-10 lg:p-12 flex flex-col justify-between bg-white dark:bg-[#090d16] lg:border-r border-b lg:border-b-0 border-slate-200 dark:border-slate-800">
+            <div>
+              <h1 className="font-display text-4xl sm:text-5xl xl:text-[3.5rem] font-extrabold tracking-[-0.03em] leading-[1.02] text-slate-950 dark:text-slate-50 mb-5">
+                Three Agents.{' '}
+                <span className="text-brand-600 dark:text-brand-400">One Verified Fix.</span>
+              </h1>
 
-      <div className="relative max-w-6xl mx-auto px-4 sm:px-6">
-        {/* =========================================================
-            HERO SECTION: Tight vertical rhythm, high-impact branding
-           ========================================================= */}
-        <div className="text-center max-w-3xl mx-auto pt-2 pb-6 sm:pt-4 sm:pb-8">
-          {/* Top Pill Announcement */}
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 text-xs font-mono mb-4 shadow-sm backdrop-blur-md">
-            <span className="flex h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
-            <span className="font-medium text-slate-800 dark:text-slate-200">Fixsembly</span>
-            <span className="text-slate-400 dark:text-slate-600">•</span>
-            <span className="text-slate-600 dark:text-slate-400 hidden sm:inline">Self-Healing Multi-Agent Engineering</span>
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20 font-semibold">
-              LIVE
-            </span>
+              <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-[54ch] mb-7">
+                Fixsembly runs failing Python repositories through isolated{' '}
+                <span className="font-semibold text-slate-900 dark:text-slate-100">Architect</span>,{' '}
+                <span className="font-semibold text-slate-900 dark:text-slate-100">Coder</span>, and{' '}
+                <span className="font-semibold text-slate-900 dark:text-slate-100">Reviewer</span>{' '}
+                stages gated by real OS subprocess Pytest exit codes—taking code{' '}
+                <span className="font-semibold text-emerald-700 dark:text-emerald-400 underline decoration-emerald-500/50">
+                  red to green, automatically
+                </span>
+                .
+              </p>
+
+              {/* Inline Dispatch Console */}
+              <form onSubmit={handleQuickStart} className="space-y-3 max-w-xl">
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <input
+                    type="text"
+                    aria-label="Engineer or team name for guest session"
+                    placeholder={
+                      user
+                        ? user.nickname || user.email
+                        : isGuest
+                        ? 'Guest session active'
+                        : 'Enter engineer name (optional)...'
+                    }
+                    disabled={Boolean(user || isGuest)}
+                    value={user ? user.nickname || user.email : isGuest ? 'Guest session active' : quickName}
+                    onChange={(e) => setQuickName(e.target.value)}
+                    className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f172a] text-sm text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 disabled:opacity-70"
+                  />
+
+                  <button
+                    type="submit"
+                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold transition whitespace-nowrap"
+                  >
+                    <span>Launch Studio</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={handleRunDemoDirectly}
+                    disabled={launchingDemo}
+                    className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-md border border-emerald-600/45 dark:border-emerald-500/45 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 text-xs font-sans font-semibold transition disabled:opacity-60"
+                  >
+                    {launchingDemo ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Play className="h-3.5 w-3.5" />
+                    )}
+                    <span>{launchingDemo ? 'Launching Buggy Calculator...' : 'Run Buggy Calculator Demo'}</span>
+                  </button>
+
+                  <Link
+                    to="/docs"
+                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-sans font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition"
+                  >
+                    <BookOpen className="h-3.5 w-3.5" />
+                    <span>Architecture Docs</span>
+                  </Link>
+                </div>
+              </form>
+            </div>
+
+            <div className="mt-8 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
+              <span>SPECIMEN: demo_projects/buggy_calculator.zip</span>
+              <span>TRUTH SIGNAL: Pytest OS Exit Code 0</span>
+            </div>
           </div>
 
-          {/* Primary Display Title */}
-          <h1 className="text-4xl sm:text-6xl font-black tracking-tight text-slate-900 dark:text-slate-100 mb-3.5 leading-[1.1]">
-            Three Agents.{' '}
-            <span className="bg-gradient-to-r from-brand-600 via-indigo-600 to-emerald-600 dark:from-brand-400 dark:via-indigo-300 dark:to-emerald-400 bg-clip-text text-transparent">
-              One Verified Fix.
-            </span>
-          </h1>
-
-          {/* Subtitle Value Proposition */}
-          <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 mb-6 leading-relaxed max-w-2xl mx-auto font-normal">
-            Autonomous software engineering system that analyzes failing Python repositories,
-            synthesizes targeted unified patches, runs real Pytest assertions, and verifies zero regressions, taking code{' '}
-            <span className="text-emerald-600 dark:text-emerald-400 font-semibold underline decoration-emerald-500/40 underline-offset-2">
-              red to green, automatically
-            </span>
-            .
-          </p>
-
-          {/* Quick Launch Console Form */}
-          <div className="max-w-md mx-auto mb-4">
-            <form
-              onSubmit={handleQuickStart}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 bg-white dark:bg-slate-900/95 border border-slate-300 dark:border-slate-700/80 p-1.5 rounded-2xl shadow-lg dark:shadow-xl dark:shadow-slate-950/80 backdrop-blur-md focus-within:border-brand-500 transition"
+          {/* Right 4-Well Interactive Specimen Matrix with Optical Condenser & SVG Reticle Crosshairs */}
+          <div className="lg:col-span-6 p-6 sm:p-8 lg:p-10 dark-field-condenser relative overflow-hidden flex flex-col justify-between">
+            {/* Optical dark-field reticle alignment ticks */}
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 w-full h-full text-slate-400/30 dark:text-slate-500/20"
+              preserveAspectRatio="none"
             >
-              <div className="flex-1 flex items-center px-3 py-1">
-                <input
-                  type="text"
-                  placeholder={
-                    user
-                      ? user.nickname || user.email
-                      : isGuest
-                      ? 'Guest Access Active'
-                      : 'Enter engineer name or team...'
-                  }
-                  disabled={!!user || isGuest}
-                  value={user ? user.nickname || user.email : isGuest ? 'Guest Access Active' : quickName}
-                  onChange={(e) => setQuickName(e.target.value)}
-                  className="w-full bg-transparent text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none disabled:opacity-75 font-sans"
-                />
-              </div>
+              <line x1="50%" y1="48" x2="50%" y2="100%" stroke="currentColor" strokeWidth="1" strokeDasharray="3 5" />
+              <line x1="24" y1="53%" x2="100%" y2="53%" stroke="currentColor" strokeWidth="1" strokeDasharray="3 5" />
+              <circle cx="50%" cy="53%" r="54" fill="none" stroke="currentColor" strokeWidth="1" />
+            </svg>
 
-              <button
-                type="submit"
-                className="flex items-center justify-center gap-2 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-semibold px-5 py-2.5 rounded-xl text-xs shadow-md shadow-brand-500/25 transition active:scale-[0.98] min-h-[44px]"
-              >
-                <span>Launch Studio</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            </form>
+            <div className="relative z-10 flex items-center justify-between mb-4 text-[11px] font-mono text-slate-600 dark:text-slate-300">
+              <span>VERIFICATION ASSAY PLATE</span>
+              <span className="tabular-nums">SELECT WELL TO INSPECT</span>
+            </div>
 
-            {/* Instant Demo Benchmark Buttons */}
-            <div className="flex flex-wrap items-center justify-center gap-2 mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-              <span className="text-slate-500">Quick benchmarks:</span>
-              <button
-                type="button"
-                onClick={() => handleLaunchDemo('calculator')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 shadow-sm transition min-h-[32px]"
-                title="Launch with Buggy Calculator demo project"
-              >
-                <Play className="h-2.5 w-2.5 text-brand-500 dark:text-brand-400" />
-                <span>Buggy Calculator</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleLaunchDemo('fastapi')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-800 shadow-sm transition min-h-[32px]"
-                title="Launch with Async API demo project"
-              >
-                <Play className="h-2.5 w-2.5 text-emerald-500 dark:text-emerald-400" />
-                <span>Async API</span>
-              </button>
+            <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1">
+              {ASSAY_WELLS.map((well) => {
+                const isSelected = well.id === activeWell.id;
+                return (
+                  <button
+                    key={well.id}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => setSelectedWellId(well.id)}
+                    className={`well-focus-ring text-left p-4 rounded-lg border flex flex-col justify-between min-h-[144px] bg-white dark:bg-[#0f172a] ${
+                      isSelected ? well.selectedBorder : well.restBorder
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 w-full mb-3">
+                      <span className="text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-400 tracking-wider truncate">
+                        {well.coord}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] font-mono font-semibold whitespace-nowrap shrink-0 ${well.badgeClass}`}
+                      >
+                        <span className={`h-1.5 w-1.5 rounded-full ${well.dotClass}`} aria-hidden="true" />
+                        {well.badge}
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="font-mono text-xs sm:text-[13px] font-semibold text-slate-900 dark:text-slate-100 mb-1">
+                        {well.title}
+                      </div>
+                      <p className="font-mono text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
+                        {well.summary}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
+      </section>
 
-        {/* =========================================================
-            INTERACTIVE REPAIR SIMULATOR CARD (Bento Showcase)
-           ========================================================= */}
-        <div className="max-w-4xl mx-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/70 shadow-xl dark:shadow-2xl backdrop-blur-md overflow-hidden mb-12">
-          {/* Window Chrome Header */}
-          <div className="flex flex-wrap items-center justify-between px-4 py-2.5 bg-slate-100/90 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800/80 gap-2">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 rounded-full bg-rose-500/80" />
-              <span className="h-2.5 w-2.5 rounded-full bg-amber-500/80" />
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
-              <span className="ml-2 font-mono text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <FileCode2 className="h-3 w-3 text-slate-400 dark:text-slate-500" />
-                <span>demo_projects/calculator/src/math_ops.py</span>
+      {/* =========================================================
+          INSPECTION BAY: COHESIVE CODE PLATE + PYTEST TRUTH
+         ========================================================= */}
+      <section className="border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a]">
+          <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b111e] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs font-mono">
+              <TerminalIcon className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
+              <span className="font-semibold text-slate-900 dark:text-slate-100">
+                {activeWell.inspection.heading}
               </span>
             </div>
-
-            {/* Tab controls */}
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setActiveTab('diff')}
-                className={`px-2.5 py-1 text-[11px] font-mono rounded-lg transition ${
-                  activeTab === 'diff'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-sm'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Unified Diff
-              </button>
-              <button
-                onClick={() => setActiveTab('terminal')}
-                className={`px-2.5 py-1 text-[11px] font-mono rounded-lg transition ${
-                  activeTab === 'terminal'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-sm'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Pytest Truth
-              </button>
-              <button
-                onClick={() => setActiveTab('flow')}
-                className={`px-2.5 py-1 text-[11px] font-mono rounded-lg transition ${
-                  activeTab === 'flow'
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold shadow-sm'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                Agent Stream
-              </button>
-            </div>
-          </div>
-
-          {/* Interactive Window Body */}
-          <div className="p-4 font-mono text-xs overflow-x-auto min-h-[170px] bg-slate-50/70 dark:bg-slate-950/40">
-            {activeTab === 'diff' && (
-              <div className="space-y-1">
-                <div className="text-slate-500">@@ -11,7 +11,7 @@ def calculate_discounted_total(price, quantity, discount):</div>
-                <div className="text-slate-400">     subtotal = price * quantity</div>
-                <div className="bg-rose-500/15 text-rose-700 dark:text-rose-300 px-2 py-0.5 rounded border border-rose-500/20 flex items-center gap-2">
-                  <span className="select-none font-bold text-rose-500 dark:text-rose-400">-</span>
-                  <span>    return subtotal - discount * 1.05  # Bug: incorrect tax operator precedence</span>
-                </div>
-                <div className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-2">
-                  <span className="select-none font-bold text-emerald-500 dark:text-emerald-400">+</span>
-                  <span>    return (subtotal - discount) * 1.05  # Fix: strictly grouped operands</span>
-                </div>
-                <div className="text-slate-400">     # Preserved invariant: total cannot be negative</div>
-              </div>
-            )}
-
-            {activeTab === 'terminal' && (
-              <div className="space-y-1 text-slate-300">
-                <div className="text-slate-500">$ pytest tests/ -v --tb=short</div>
-                <div>collected 8 items</div>
-                <div className="text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
-                  <Check className="h-3 w-3" /> tests/test_calculator.py::test_basic_addition PASSED
-                </div>
-                <div className="text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
-                  <Check className="h-3 w-3" /> tests/test_calculator.py::test_discount_precedence PASSED
-                </div>
-                <div className="text-emerald-600 dark:text-emerald-400 flex items-center gap-2">
-                  <Check className="h-3 w-3" /> tests/test_calculator.py::test_edge_cases PASSED
-                </div>
-                <div className="pt-2 text-emerald-600 dark:text-emerald-300 font-bold border-t border-slate-800/80">
-                  ================ 8 passed, 0 failed in 0.42s (Exit Code: 0) ================
-                </div>
-              </div>
-            )}
-
-            {activeTab === 'flow' && (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
-                  <span className="px-1.5 py-0.5 rounded bg-blue-500/15 border border-blue-500/20 text-[10px]">
-                    ARCHITECT
-                  </span>
-                  <span>Identified AssertionError in math_ops.py:14 (Operator grouping)</span>
-                </div>
-                <div className="flex items-center gap-2 text-indigo-600 dark:text-indigo-400">
-                  <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/20 text-[10px]">
-                    CODER
-                  </span>
-                  <span>Synthesized 1-line surgical patch; test suite strictly immutable</span>
-                </div>
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/20 text-[10px]">
-                    REVIEWER
-                  </span>
-                  <span>Pytest exit code: 0. Verified zero regressions. Approved.</span>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Bottom Verification Banner */}
-          <div className="px-4 py-2 bg-slate-100/90 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500 dark:text-emerald-400" />
-              <span>Ground Truth: Pytest exit code 0 enforced by OS subprocess</span>
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded border text-[11px] font-mono font-semibold tabular-nums ${activeWell.badgeClass}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${activeWell.dotClass}`} aria-hidden="true" />
+              {activeWell.inspection.status}
             </span>
-            <span className="font-mono text-emerald-600 dark:text-emerald-400 font-semibold">100% PASS RATE</span>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800">
+            <div className="lg:col-span-7 p-5 sm:p-6">
+              <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 mb-3">
+                {activeWell.inspection.leftTitle}
+              </div>
+              <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#090d16] divide-y divide-slate-200/60 dark:divide-slate-800/60 font-mono text-xs overflow-x-auto">
+                {activeWell.inspection.leftLines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={`flex items-center px-3 py-1.5 whitespace-pre ${
+                      line.type === 'del'
+                        ? 'bg-rose-500/10 text-rose-900 dark:text-rose-200'
+                        : line.type === 'add'
+                        ? 'bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                        : 'text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <span className="w-5 shrink-0 select-none text-slate-500 dark:text-slate-400 font-semibold">
+                      {line.gutter}
+                    </span>
+                    <span>{line.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 p-5 sm:p-6 bg-slate-50/70 dark:bg-[#0b111e]">
+              <div className="text-[11px] font-mono text-slate-600 dark:text-slate-400 mb-3">
+                {activeWell.inspection.rightTitle}
+              </div>
+              <div className="font-mono text-xs space-y-2 overflow-x-auto">
+                {activeWell.inspection.rightLines.map((line, i) => (
+                  <div
+                    key={i}
+                    className={
+                      line.tone === 'pass'
+                        ? 'text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5'
+                        : line.tone === 'fail'
+                        ? 'text-rose-700 dark:text-rose-400'
+                        : line.tone === 'info'
+                        ? 'text-sky-700 dark:text-sky-300'
+                        : line.tone === 'summary-pass'
+                        ? 'pt-2.5 mt-2 border-t border-slate-200 dark:border-slate-800 text-emerald-700 dark:text-emerald-300 font-semibold'
+                        : line.tone === 'summary-fail'
+                        ? 'pt-2.5 mt-2 border-t border-slate-200 dark:border-slate-800 text-rose-700 dark:text-rose-300 font-semibold'
+                        : 'text-slate-600 dark:text-slate-300'
+                    }
+                  >
+                    {line.tone === 'pass' && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    <span>{line.text}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
+      </section>
 
-        {/* =========================================================
-            THE THREE AGENTS: Specialized Roles Bento Grid
-           ========================================================= */}
-        <div className="mb-14">
-          <div className="text-center mb-8">
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 tracking-tight mb-2">
-              Three Specialized Agents. Single Ground Truth.
+      {/* =========================================================
+          VERIFICATION PIPELINE SEQUENCE (SEQUENTIAL LEDGER)
+         ========================================================= */}
+      <section className="border-b border-slate-200 dark:border-slate-800">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800">
+          <div className="px-6 sm:px-10 py-8 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-50">
+                Verification-Gated Repair Loop
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-2xl">
+                Every run moves sequentially through four isolated stages until Pytest returns Exit Code 0 or the loop detector halts stalled retries.
+              </p>
+            </div>
+            <Link
+              to="/repair/new"
+              className="text-xs font-sans font-semibold text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1"
+            >
+              <span>Upload your .zip project</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
+            {SEQUENCE_STEPS.map((item) => (
+              <div key={item.step} className="p-6 flex flex-col justify-between gap-4">
+                <div>
+                  <div className="text-xs font-mono font-semibold text-brand-600 dark:text-brand-400 mb-2">
+                    STAGE {item.step}
+                  </div>
+                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 mb-2">
+                    {item.name}
+                  </h3>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    {item.detail}
+                  </p>
+                </div>
+                <div className="pt-3 border-t border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <span>{item.invariant}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================
+          SECURITY & BOUNDARY SPECIFICATION TABLE
+         ========================================================= */}
+      <section className="border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 grid grid-cols-1 lg:grid-cols-12">
+          <div className="lg:col-span-5 p-6 sm:p-8 lg:border-r border-b lg:border-b-0 border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-6">
+            <div>
+              <h2 className="font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-50 mb-3">
+                Enforced Execution Guardrails
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Autonomous repair only earns trust when the patch engine cannot rewrite tests to pass or escape its workspace directory.
+              </p>
+            </div>
+
+            <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] divide-y divide-slate-200 dark:divide-slate-800 text-xs font-mono">
+              <div className="px-3.5 py-2.5 flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-400">Test Files</span>
+                <span className="text-brand-700 dark:text-brand-300 font-semibold">Immutable</span>
+              </div>
+              <div className="px-3.5 py-2.5 flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-400">Sandbox Scope</span>
+                <span className="text-slate-900 dark:text-slate-100">Ephemeral Git Root</span>
+              </div>
+              <div className="px-3.5 py-2.5 flex items-center justify-between">
+                <span className="text-slate-600 dark:text-slate-400">Pass Signal</span>
+                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Exit Code 0</span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+              <Lock className="h-4 w-4 text-brand-600 dark:text-brand-400 shrink-0" />
+              <span>Policies enforced at runtime tool boundary</span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
+            {POLICY_SPEC.map((row) => (
+              <div key={row.label} className="p-5 sm:px-8 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 items-start">
+                <div className="sm:col-span-4">
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{row.label}</div>
+                  <div className="text-[11px] font-mono text-brand-600 dark:text-brand-400 mt-0.5">{row.value}</div>
+                </div>
+                <p className="sm:col-span-8 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {row.detail}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================
+          CLOSING LAUNCH & DEVELOPER FOOTER
+         ========================================================= */}
+      <footer className="bg-white dark:bg-[#0b111e]">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 px-6 sm:px-10 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <h2 className="font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-50">
+              Ready to watch failing tests turn green?
             </h2>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-xl mx-auto">
-              Each agent has an isolated responsibility and strictly enforced security boundaries.
+            <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
+              Start immediately in Guest Mode or inspect the live architecture reference.
             </p>
           </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {/* Agent 1: Architect */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm hover:shadow-md dark:shadow-none backdrop-blur-sm relative overflow-hidden group hover:border-blue-500/40 transition">
-              <div className="h-10 w-10 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-500 dark:text-blue-400 flex items-center justify-center mb-4">
-                <Sparkles className="h-5 w-5" />
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Architect Agent</h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-4">
-                Inspects failing test diagnostics, error traces, and repository structure to formulate an exact, minimal repair plan.
-              </p>
-              <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-                <div className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Root cause analysis
-                </div>
-                <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Dependency call-graph mapping
-                </div>
-              </div>
-            </div>
-
-            {/* Agent 2: Coder */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm hover:shadow-md dark:shadow-none backdrop-blur-sm relative overflow-hidden group hover:border-indigo-500/40 transition">
-              <div className="h-10 w-10 rounded-xl bg-indigo-500/10 border border-indigo-500/20 text-indigo-500 dark:text-indigo-400 flex items-center justify-center mb-4">
-                <Code2 className="h-5 w-5" />
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Coder Agent</h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-4">
-                Implements the surgical unified diff patch. Protected by security policies that prevent modifying test files.
-              </p>
-              <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-                <div className="flex items-center gap-1.5 text-indigo-600 dark:text-indigo-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Unified diff synthesis
-                </div>
-                <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Anti-tamper policy bounds
-                </div>
-              </div>
-            </div>
-
-            {/* Agent 3: Reviewer */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm hover:shadow-md dark:shadow-none backdrop-blur-sm relative overflow-hidden group hover:border-emerald-500/40 transition">
-              <div className="h-10 w-10 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 dark:text-emerald-400 flex items-center justify-center mb-4">
-                <ShieldCheck className="h-5 w-5" />
-              </div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">Reviewer Agent</h3>
-              <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-4">
-                Audits code changes against authoritative Pytest execution to eliminate regression risks and approve the fix.
-              </p>
-              <div className="space-y-1.5 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px] font-mono text-slate-700 dark:text-slate-300">
-                <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Subprocess Pytest gate
-                </div>
-                <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Regression risk classification
-                </div>
-              </div>
-            </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleQuickStart}
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold transition"
+            >
+              <span>Launch Repair Studio</span>
+              <ArrowRight className="h-4 w-4" />
+            </button>
+            <Link
+              to="/docs"
+              className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-sm font-medium transition"
+            >
+              <span>Documentation</span>
+            </Link>
           </div>
         </div>
 
-        {/* =========================================================
-            HOW IT WORKS: 4-Step Engineering Lifecycle
-           ========================================================= */}
-        <div className="mb-14 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800/80 bg-slate-100/60 dark:bg-slate-900/30">
-          <div className="text-center mb-8">
-            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 tracking-tight mb-2">
-              Autonomous Repair Lifecycle
-            </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-400">
-              From failing repository upload to downloadable verified archive.
-            </p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/60 shadow-sm dark:shadow-none">
-              <div className="text-brand-600 dark:text-brand-400 font-mono font-bold text-sm mb-1.5">01. INGEST</div>
-              <h4 className="font-semibold text-slate-900 dark:text-slate-200 mb-1">Upload Project</h4>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                Upload your failing Python repo ZIP. Fixsembly creates an isolated disk workspace.
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/60 shadow-sm dark:shadow-none">
-              <div className="text-blue-600 dark:text-blue-400 font-mono font-bold text-sm mb-1.5">02. DIAGNOSE</div>
-              <h4 className="font-semibold text-slate-900 dark:text-slate-200 mb-1">Architect Analysis</h4>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                Pytest baseline executes. Architect agent maps root causes without modifying files.
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/60 shadow-sm dark:shadow-none">
-              <div className="text-indigo-600 dark:text-indigo-400 font-mono font-bold text-sm mb-1.5">03. SYNTHESIZE</div>
-              <h4 className="font-semibold text-slate-900 dark:text-slate-200 mb-1">Coder Patching</h4>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                Coder writes minimal patches bounded strictly by test file immutability rules.
-              </p>
-            </div>
-
-            <div className="p-4 rounded-xl bg-white dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800/60 shadow-sm dark:shadow-none">
-              <div className="text-emerald-600 dark:text-emerald-400 font-mono font-bold text-sm mb-1.5">04. VERIFY</div>
-              <h4 className="font-semibold text-slate-900 dark:text-slate-200 mb-1">Reviewer Gate</h4>
-              <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-                Subprocess Pytest validates exit code 0. Reviewer audits regression risk before download.
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* =========================================================
-            BOTTOM CONVERSION CTA BANNER
-           ========================================================= */}
-        <div className="rounded-3xl border border-brand-500/25 dark:border-brand-500/30 bg-gradient-to-b from-brand-50/80 via-white to-slate-50 dark:from-brand-500/10 dark:via-slate-900/60 dark:to-slate-950 p-8 sm:p-10 text-center relative overflow-hidden shadow-xl dark:shadow-2xl mb-8">
-          <div className="max-w-xl mx-auto space-y-4">
-            <h3 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-slate-100 tracking-tight">
-              Ready to Turn Red Tests Green?
-            </h3>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Launch Fixsembly Studio instantly in guest mode or explore interactive documentation.
-            </p>
-
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-              <button
-                onClick={handleQuickStart}
-                className="flex items-center gap-2 bg-gradient-to-r from-brand-600 to-indigo-600 hover:from-brand-500 hover:to-indigo-500 text-white font-semibold px-6 py-3 rounded-xl text-xs shadow-lg shadow-brand-500/25 transition active:scale-[0.98] min-h-[44px]"
-              >
-                <span>Launch Repair Studio</span>
-                <ArrowRight className="h-4 w-4" />
-              </button>
-
-              <Link
-                to="/docs"
-                className="flex items-center gap-2 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 font-medium px-5 py-3 rounded-xl text-xs transition shadow-sm min-h-[44px]"
-              >
-                <BookOpen className="h-4 w-4 text-slate-500 dark:text-slate-400" />
-                <span>Documentation</span>
-              </Link>
-            </div>
-          </div>
-        </div>
-
-        {/* =========================================================
-            CLEAN DEVELOPER FOOTER
-           ========================================================= */}
-        <div className="border-t border-slate-200 dark:border-slate-800/80 pt-6 pb-2 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400 font-mono">
-          <div className="flex items-center gap-2">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 px-6 sm:px-10 py-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-slate-600 dark:text-slate-400 font-sans">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <FixsemblyIcon size={18} />
-            <span className="text-slate-900 dark:text-slate-300 font-medium font-sans">Fixsembly</span>
-            <span>• Three Agents. One Verified Fix.</span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100">Fixsembly</span>
+            <span aria-hidden="true">·</span>
+            <span className="whitespace-nowrap">Three Agents. One Verified Fix.</span>
           </div>
 
-          <div className="flex items-center gap-4">
-            <Link to="/docs" className="hover:text-slate-900 dark:hover:text-slate-200 transition">
+          <div className="flex flex-wrap items-center gap-5">
+            <Link to="/overview" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
+              Overview
+            </Link>
+            <Link to="/docs" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
               Docs
             </Link>
-            <Link to="/history" className="hover:text-slate-900 dark:hover:text-slate-200 transition">
+            <Link to="/history" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
               History
             </Link>
-            <Link to="/health" className="hover:text-slate-900 dark:hover:text-slate-200 transition">
+            <Link to="/health" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
               Health
             </Link>
             <a
               href="https://github.com/Ravikiran9988/AegisCode"
               target="_blank"
               rel="noreferrer"
-              className="hover:text-slate-900 dark:hover:text-slate-200 transition flex items-center gap-1"
+              className="hover:text-slate-950 dark:hover:text-slate-100 transition inline-flex items-center gap-1"
             >
               <span>GitHub</span>
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
         </div>
-      </div>
+      </footer>
     </div>
   );
 }

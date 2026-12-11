@@ -1,26 +1,184 @@
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("/fonts/archivo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 600 800;
+  font-display: swap;
+  src: url("/fonts/archivo-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/schibsted-grotesk-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Schibsted Grotesk";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/schibsted-grotesk-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("/fonts/jetbrains-mono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root {
   color-scheme: light;
+  --fx-ground: #f4f6fa;
+  --fx-surface: #ffffff;
+  --fx-well: #eef2f7;
+  --fx-border: #cbd5e1;
+  --fx-text: #0f172a;
+  --fx-muted: #475569;
+  --fx-accent: #4f46e5;
 }
 
 html.dark {
   color-scheme: dark;
+  --fx-ground: #090d16;
+  --fx-surface: #0f172a;
+  --fx-well: #151f32;
+  --fx-border: #1e293b;
+  --fx-text: #f8fafc;
+  --fx-muted: #94a3b8;
+  --fx-accent: #6366f1;
 }
 
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 font-sans antialiased transition-colors duration-150;
+    background-color: var(--fx-ground);
+    color: var(--fx-text);
+    @apply font-sans antialiased transition-colors duration-150;
   }
 
-  html.dark body {
-    @apply bg-slate-950 text-slate-100;
+  ::selection {
+    background-color: rgba(99, 102, 241, 0.32);
+    color: inherit;
+  }
+
+  input,
+  textarea {
+    caret-color: var(--fx-accent);
+  }
+
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  [tabindex] {
+    @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-[#090d16];
+  }
+
+  a {
+    text-underline-offset: 3px;
   }
 }
 
-/* Custom scrollbar for developer tools look */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dark-field condenser optical spotlight for the 4-well specimen field */
+.dark-field-condenser {
+  background: radial-gradient(circle at 50% 45%, #e2e8f0 0%, #eef2f7 72%);
+}
+
+html.dark .dark-field-condenser {
+  background: radial-gradient(circle at 50% 45%, #151f32 0%, #0b111e 72%);
+}
+
+/* Authored stage focus transition */
+.well-focus-ring {
+  transition:
+    border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Custom-themed native range slider */
+.fx-range {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 3px;
+  background: #cbd5e1;
+  cursor: pointer;
+}
+
+html.dark .fx-range {
+  background: #1e293b;
+}
+
+.fx-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #4f46e5;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+html.dark .fx-range::-webkit-slider-thumb {
+  background: #6366f1;
+  border-color: #090d16;
+}
+
+.fx-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #4f46e5;
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+html.dark .fx-range::-moz-range-thumb {
+  background: #6366f1;
+  border-color: #090d16;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .well-focus-ring,
+  * {
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Custom scrollbar matching dark-field slate & laboratory light */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -28,20 +186,20 @@ html.dark {
 
 html.dark ::-webkit-scrollbar-track,
 ::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.6);
+  background: #090d16;
 }
 
 html.light ::-webkit-scrollbar-track {
-  background: rgba(241, 245, 249, 0.8);
+  background: #eef2f7;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(99, 102, 241, 0.3);
+  background: rgba(99, 102, 241, 0.35);
   border-radius: 3px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(99, 102, 241, 0.6);
+  background: rgba(99, 102, 241, 0.65);
 }
 
 .terminal-scroll::-webkit-scrollbar-track {

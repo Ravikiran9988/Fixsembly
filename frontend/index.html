@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    
+
     <!-- Primary Meta Tags -->
     <title>Fixsembly | Three Agents. One Verified Fix.</title>
     <meta name="title" content="Fixsembly: Three Agents. One Verified Fix." />
@@ -23,16 +23,12 @@
     <meta property="twitter:description" content="Self-Healing Multi-Agent Software Engineering System. Red to green, automatically." />
     <meta property="twitter:image" content="/favicon.svg" />
 
-    <!-- Fonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-
     <!-- Immediate theme initializer to prevent flash -->
     <script>
       (function() {
         try {
-          var t = localStorage.getItem('fixsembly_theme');
+          var q = new URLSearchParams(window.location.search).get('theme');
+          var t = (q === 'light' || q === 'dark') ? q : localStorage.getItem('fixsembly_theme');
           if (t === 'light') {
             document.documentElement.classList.remove('dark');
             document.documentElement.classList.add('light');
@@ -46,7 +42,7 @@
       })();
     </script>
   </head>
-  <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 antialiased selection:bg-brand-500/30 selection:text-brand-200 min-h-screen transition-colors duration-150">
+  <body class="bg-[#f4f6fa] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased min-h-screen transition-colors duration-150">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

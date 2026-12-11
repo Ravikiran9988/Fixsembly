@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -17,22 +17,36 @@ import Docs from './pages/Docs';
 
 function AppLayout() {
   const { user, isGuest } = useAuth();
+  const location = useLocation();
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const hasWorkspace = Boolean(user || isGuest);
+  const isLandingRoute = location.pathname === '/' && !hasWorkspace;
+  const showSidebar = !isLandingRoute;
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-150">
-      <Navbar onOpenAuthModal={() => setAuthModalOpen(true)} />
+    <div className="min-h-screen flex flex-col bg-[#f4f6fa] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 transition-colors duration-150">
+      <Navbar
+        onOpenAuthModal={() => setAuthModalOpen(true)}
+        mobileNavOpen={mobileNavOpen}
+        onToggleMobileNav={() => setMobileNavOpen((prev) => !prev)}
+        showSidebar={showSidebar}
+      />
 
       <div className="flex-1 flex overflow-hidden">
-        {/* Only show sidebar if user or guest has entered */}
-        {(user || isGuest) && <Sidebar />}
+        <Sidebar
+          showDesktop={showSidebar}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+        />
 
-        <main className={`flex-1 overflow-y-auto ${user || isGuest ? 'p-4 sm:p-6 lg:p-8' : 'px-4 py-4 sm:px-6'}`}>
+        <main className={`flex-1 overflow-y-auto ${showSidebar ? 'p-4 sm:p-6 lg:p-8' : ''}`}>
           <Routes>
             <Route
               path="/"
               element={
-                user || isGuest ? (
+                hasWorkspace ? (
                   <Overview />
                 ) : (
                   <Landing onOpenAuthModal={() => setAuthModalOpen(true)} />

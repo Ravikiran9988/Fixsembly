@@ -4,6 +4,8 @@ const ThemeContext = createContext(null);
 
 export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
+    const queryTheme = new URLSearchParams(window.location.search).get('theme');
+    if (queryTheme === 'light' || queryTheme === 'dark') return queryTheme;
     return localStorage.getItem('fixsembly_theme') || 'dark';
   });
 
@@ -18,7 +20,10 @@ export function ThemeProvider({ children }) {
       root.classList.add('light');
       root.style.colorScheme = 'light';
     }
-    localStorage.setItem('fixsembly_theme', theme);
+    const queryTheme = new URLSearchParams(window.location.search).get('theme');
+    if (!queryTheme) {
+      localStorage.setItem('fixsembly_theme', theme);
+    }
   }, [theme]);
 
   const toggleTheme = () => {

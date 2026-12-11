@@ -1,116 +1,229 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { getAuthHeaders } from './client';
 import { getRunStatus } from './runs';
 
+const TERMINAL_STATUSES = [
+  'passed',
+  'already_passing',
+  'failed',
+  'stalled',
+  'error',
+  'cancelled',
+  'partially_repaired',
+  'reviewer_rejected',
+  'test_error',
+  'timeout',
+];
+
 /**
  * Custom React hook connecting to Fixsembly Server-Sent Events (SSE)
- * with automatic fallback to REST polling if SSE is disconnected or unsupported.
+ * over fetch() so JWT and guest session headers are sent securely,
+ * with automatic fallback to REST polling if streaming disconnects.
  */
 export function useRunStream(runId, { enabled = true, onComplete = null } = {}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [isStreaming, setIsStreaming] = useState(false);
-  const eventSourceRef = useRef(null);
+
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const abortControllerRef = useRef(null);
   const pollingIntervalRef = useRef(null);
+
+  const refresh = useCallback(async () => {
+    if (!runId) return null;
+    const latest = await getRunStatus(runId);
+    setData(latest);
+    return latest;
+  }, [runId]);
 
   useEffect(() => {
     if (!runId || !enabled) {
-      return;
+      return undefined;
     }
 
+    let cancelled = false;
     setIsStreaming(true);
     setError(null);
 
-    // Terminal statuses: stream closes and onComplete fires when any of these is received
-    const TERMINAL_STATUSES = [
-      'passed', 'already_passing', 'failed', 'stalled', 'error', 'cancelled',
-      'partially_repaired', 'reviewer_rejected', 'test_error', 'timeout',
-    ];
-
-    // Initial snapshot fetch
-    getRunStatus(runId)
-      .then((initialData) => {
-        setData(initialData);
-        if (TERMINAL_STATUSES.includes(initialData.status)) {
-          setIsStreaming(false);
-          if (onComplete) onComplete(initialData);
-        }
-      })
-      .catch((err) => {
-        console.warn('[SSE] Initial status check failed, falling back to stream:', err);
-      });
-
-    // Setup Server-Sent Events
-    const base = import.meta.env.VITE_BACKEND_URL || '';
-    const streamUrl = `${base}/api/runs/${encodeURIComponent(runId)}/stream`;
-
-    try {
-      const eventSource = new EventSource(streamUrl);
-      eventSourceRef.current = eventSource;
-
-      eventSource.addEventListener('status', (e) => {
-        try {
-          const payload = JSON.parse(e.data);
-          setData(payload);
-
-          if (TERMINAL_STATUSES.includes(payload.status)) {
-            setIsStreaming(false);
-            eventSource.close();
-            if (onComplete) onComplete(payload);
-          }
-        } catch (err) {
-          console.error('[SSE] Failed to parse status payload:', err);
-        }
-      });
-
-      eventSource.addEventListener('complete', (e) => {
-        setIsStreaming(false);
-        eventSource.close();
-        getRunStatus(runId).then((final) => {
-          setData(final);
-          if (onComplete) onComplete(final);
-        });
-      });
-
-      eventSource.addEventListener('error', (e) => {
-        console.warn('[SSE] SSE connection error, switching to polling fallback');
-        eventSource.close();
-        startPollingFallback();
-      });
-    } catch (err) {
-      console.warn('[SSE] Failed to instantiate EventSource, using polling:', err);
-      startPollingFallback();
+    function stopPolling() {
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current);
+        pollingIntervalRef.current = null;
+      }
     }
 
     function startPollingFallback() {
-      if (pollingIntervalRef.current) return;
+      if (cancelled || pollingIntervalRef.current) return;
 
       pollingIntervalRef.current = setInterval(async () => {
+        if (cancelled) return;
         try {
           const status = await getRunStatus(runId);
+          if (cancelled) return;
           setData(status);
+          setError(null);
 
           if (TERMINAL_STATUSES.includes(status.status)) {
-            clearInterval(pollingIntervalRef.current);
+            stopPolling();
             setIsStreaming(false);
-            if (onComplete) onComplete(status);
+            onCompleteRef.current?.(status);
           }
         } catch (err) {
-          setError(err.message);
+          if (cancelled) return;
+          setError(err.message || 'Failed to poll run status');
+          if (err.status === 403 || err.status === 404) {
+            stopPolling();
+            setIsStreaming(false);
+          }
         }
-      }, 1500);
+      }, 2000);
     }
 
+    async function connectStream() {
+      let alreadyTerminal = false;
+      try {
+        const initialData = await getRunStatus(runId);
+        if (cancelled) return;
+        setData(initialData);
+        if (TERMINAL_STATUSES.includes(initialData.status)) {
+          alreadyTerminal = true;
+          setIsStreaming(false);
+          onCompleteRef.current?.(initialData);
+          return;
+        }
+      } catch (err) {
+        if (cancelled) return;
+        if (err.status === 403 || err.status === 404) {
+          setError(err.message);
+          setIsStreaming(false);
+          return;
+        }
+        console.warn('[SSE] Initial status check failed, trying stream:', err);
+      }
+
+      if (alreadyTerminal || cancelled) return;
+
+      const base = import.meta.env.VITE_BACKEND_URL || '';
+      const streamUrl = `${base}/api/runs/${encodeURIComponent(runId)}/stream`;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        const response = await fetch(streamUrl, {
+          method: 'GET',
+          headers: {
+            Accept: 'text/event-stream',
+            ...getAuthHeaders(),
+          },
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          if (response.status === 403 || response.status === 404) {
+            setError(`Stream rejected (${response.status})`);
+            setIsStreaming(false);
+            return;
+          }
+          throw new Error(`Stream failed with HTTP ${response.status}`);
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          startPollingFallback();
+          return;
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        const handleEventBlock = (block) => {
+          const lines = block.split(/\r?\n/);
+          let eventType = 'message';
+          const dataLines = [];
+
+          for (const line of lines) {
+            if (!line || line.startsWith(':')) continue;
+            if (line.startsWith('event:')) {
+              eventType = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+
+          if (dataLines.length === 0) return;
+          const rawData = dataLines.join('\n');
+
+          if (eventType === 'status') {
+            try {
+              const payload = JSON.parse(rawData);
+              setData(payload);
+              setError(null);
+              if (TERMINAL_STATUSES.includes(payload.status)) {
+                setIsStreaming(false);
+                controller.abort();
+                onCompleteRef.current?.(payload);
+              }
+            } catch (parseErr) {
+              console.error('[SSE] Failed to parse status payload:', parseErr);
+            }
+          } else if (eventType === 'complete') {
+            setIsStreaming(false);
+            controller.abort();
+            getRunStatus(runId)
+              .then((finalStatus) => {
+                if (cancelled) return;
+                setData(finalStatus);
+                onCompleteRef.current?.(finalStatus);
+              })
+              .catch(() => {});
+          } else if (eventType === 'error') {
+            try {
+              const errPayload = JSON.parse(rawData);
+              setError(errPayload.error || 'SSE stream error');
+            } catch {
+              setError('SSE stream error');
+            }
+            setIsStreaming(false);
+            controller.abort();
+          }
+        };
+
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const blocks = buffer.split(/\r?\n\r?\n/);
+          buffer = blocks.pop() || '';
+          for (const block of blocks) {
+            handleEventBlock(block);
+          }
+        }
+
+        if (!cancelled && !controller.signal.aborted) {
+          startPollingFallback();
+        }
+      } catch (err) {
+        if (cancelled || err.name === 'AbortError') return;
+        console.warn('[SSE] Stream disconnected, switching to polling fallback:', err);
+        startPollingFallback();
+      }
+    }
+
+    connectStream();
+
     return () => {
-      if (eventSourceRef.current) {
-        eventSourceRef.current.close();
+      cancelled = true;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
       }
-      if (pollingIntervalRef.current) {
-        clearInterval(pollingIntervalRef.current);
-      }
+      stopPolling();
       setIsStreaming(false);
     };
   }, [runId, enabled]);
 
-  return { data, error, isStreaming, refresh: () => getRunStatus(runId).then(setData) };
+  return { data, error, isStreaming, refresh };
 }

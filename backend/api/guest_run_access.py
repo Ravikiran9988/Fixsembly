@@ -116,7 +116,10 @@ class GuestRunAccessMiddleware:
                 if run is None:
                     await self.app(scope, receive, send)
                     return
-                if run.guest_id is not None and run.guest_id != guest.id:
+                if (
+                    (run.guest_id is not None and run.guest_id != guest.id)
+                    or (run.guest_id is None and run.user_id is not None)
+                ):
                     await JSONResponse(
                         {"detail": "You do not have permission to access this repair run."},
                         status_code=403,
@@ -140,7 +143,10 @@ class GuestRunAccessMiddleware:
                     limit, offset = 50, 0
 
                 if guest_session_id == "default-guest-session":
-                    query = db.query(Run).filter((Run.guest_id == guest.id) | (Run.guest_id.is_(None)))
+                    query = db.query(Run).filter(
+                        (Run.guest_id == guest.id)
+                        | ((Run.guest_id.is_(None)) & (Run.user_id.is_(None)))
+                    )
                 else:
                     query = db.query(Run).filter(Run.guest_id == guest.id)
                 if path.rstrip("/") == "/api/runs/active":

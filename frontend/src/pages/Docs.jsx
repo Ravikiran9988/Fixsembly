@@ -1,112 +1,146 @@
-import { BookOpen, ShieldCheck, Sparkles, Code2, FlaskConical, Cpu, Lock, CheckCircle2 } from 'lucide-react';
+import { BookOpen, CheckCircle2 } from 'lucide-react';
+
+const EXIT_CODES = [
+  { code: '0', meaning: 'All tests passed', routing: 'Advance to Reviewer regression gate' },
+  { code: '1', meaning: 'Tests collected and failed', routing: 'Route diagnostics to next repair iteration' },
+  { code: '2', meaning: 'Execution interrupted', routing: 'Surface error and halt iteration loop' },
+  { code: '3 / 4', meaning: 'Internal or CLI usage error', routing: 'Flag test_error status' },
+];
+
+const AGENT_ROLES = [
+  {
+    name: 'Architect Agent',
+    access: 'Read-only',
+    summary:
+      'Parses baseline Pytest tracebacks and the project tree to emit a strongly typed ArchitecturePlan naming probable root causes and target source files.',
+  },
+  {
+    name: 'Coder Agent',
+    access: 'Source writes only',
+    summary:
+      'Synthesizes minimal unified diffs or surgical file edits against target source files, with an automatic fallback handler for malformed diff headers.',
+  },
+  {
+    name: 'Reviewer Agent',
+    access: 'Audit gate',
+    summary:
+      'Audits Git diffs alongside before/after Pytest subprocess results to confirm root causes are fixed without introducing regressions.',
+  },
+];
 
 export default function Docs() {
   return (
-    <div className="max-w-4xl mx-auto space-y-8 py-2">
-      {/* Header */}
-      <div className="pb-4 border-b border-slate-200 dark:border-slate-800">
-        <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
-          <BookOpen className="h-5 w-5 text-brand-600 dark:text-brand-400" />
-          <span>Fixsembly Architecture & Documentation</span>
-        </h2>
-        <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-          Three Agents. One Verified Fix. Red to green, automatically.
+    <article className="max-w-3xl mx-auto py-2 space-y-10">
+      <header className="pb-5 border-b border-slate-200 dark:border-slate-800">
+        <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-50 flex items-center gap-2.5">
+          <BookOpen className="h-6 w-6 text-brand-600 dark:text-brand-400 shrink-0" />
+          <span>Fixsembly Architecture & Reference</span>
+        </h1>
+        <p className="text-sm sm:text-[15px] text-slate-600 dark:text-slate-400 mt-2 max-w-[65ch] leading-relaxed">
+          Three Agents. One Verified Fix. How Fixsembly pairs multi-agent code repair with OS subprocess Pytest verification.
         </p>
-      </div>
+      </header>
 
-      {/* Overview section */}
-      <section className="space-y-3">
-        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-          <Cpu className="h-4 w-4 text-brand-600 dark:text-brand-400" />
-          <span>Autonomous Repair Lifecycle</span>
-        </h3>
-        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-          Fixsembly is a self-healing multi-agent software engineering system that analyzes failing Python projects, isolates bugs, generates surgical code patches, executes tests, and verifies fixes with zero human intervention.
-        </p>
-
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/60 p-5 font-mono text-xs text-slate-700 dark:text-slate-300 space-y-2 shadow-sm">
-          <div className="text-brand-600 dark:text-brand-400 font-semibold">[Complete Repair Lifecycle]</div>
-          <p className="text-slate-600 dark:text-slate-400">
-            Upload Project → Initial Pytest → Architect Analysis → Coder Repair → Pytest Verification → Reviewer Audit → Final Result (.ZIP)
-          </p>
-        </div>
-      </section>
-
-      {/* Agents Breakdown */}
       <section className="space-y-4">
-        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">The Three Autonomous Agents</h3>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm">
-            <div className="h-8 w-8 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center mb-3">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Architect Agent</h4>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-              Read-only agent that parses pytest failure tracebacks and file tree structures to produce a strongly-typed <code className="text-blue-600 dark:text-blue-300">ArchitecturePlan</code> with root causes and relevant target files.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm">
-            <div className="h-8 w-8 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-3">
-              <Code2 className="h-4 w-4" />
-            </div>
-            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Coder Agent</h4>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-              Synthesizes precise unified diff patches or targeted file writes. Enforces strict file modification policies and includes an automated recovery fallback for malformed diffs.
-            </p>
-          </div>
-
-          <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 shadow-sm">
-            <div className="h-8 w-8 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-3">
-              <ShieldCheck className="h-4 w-4" />
-            </div>
-            <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Reviewer Agent</h4>
-            <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-              Independent audit agent that evaluates git diffs and test results to verify that root causes are resolved without introducing regression risks or unexpected side effects.
-            </p>
-          </div>
-        </div>
-      </section>
-
-      {/* Pytest As Truth Gate */}
-      <section className="space-y-3">
-        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-          <FlaskConical className="h-4 w-4 text-amber-500 dark:text-amber-400" />
-          <span>Pytest As The Source of Truth</span>
-        </h3>
-        <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
-          In Fixsembly, LLMs are never asked to evaluate whether tests passed. Only the actual exit code returned by the Pytest execution subprocess serves as the pass/fail signal:
+        <h2 className="font-display text-lg sm:text-xl font-bold text-slate-950 dark:text-slate-50">
+          Autonomous Repair Lifecycle
+        </h2>
+        <p className="text-[15px] text-slate-700 dark:text-slate-300 leading-[1.7] max-w-[65ch]">
+          Fixsembly accepts a failing Python repository archive, establishes an isolated ephemeral Git workspace, and executes a verification-gated loop orchestrated by a LangGraph StateGraph. Every transition between diagnosis, patching, and approval is logged via Server-Sent Events to Repair Studio.
         </p>
-        <ul className="list-disc list-inside text-xs text-slate-600 dark:text-slate-400 space-y-1 font-mono">
-          <li>Exit Code 0: All tests passed (Success)</li>
-          <li>Exit Code 1: Some tests failed (Route to retry)</li>
-          <li>Exit Code 2: Execution interrupted</li>
-          <li>Exit Code 3/4: Internal or CLI usage error</li>
-        </ul>
-      </section>
 
-      {/* Security Policies */}
-      <section className="space-y-3">
-        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
-          <Lock className="h-4 w-4 text-rose-500 dark:text-rose-400" />
-          <span>Security & Policy Enforcement</span>
-        </h3>
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 p-4 text-xs text-slate-700 dark:text-slate-300 space-y-2 shadow-sm">
-          <p className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-semibold">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Test File Immutability
-          </p>
-          <p className="text-slate-600 dark:text-slate-400">
-            The Coder Agent is strictly prohibited from modifying test files (e.g., <code className="text-slate-800 dark:text-slate-300">test_*.py</code>, <code className="text-slate-800 dark:text-slate-300">*_test.py</code>). This prevents agents from deleting assertions to manufacture false passing runs.
-          </p>
-          <p className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-semibold mt-3">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Directory Traversal Defenses
-          </p>
-          <p className="text-slate-600 dark:text-slate-400">
-            All file reads and patch writes are strictly resolved against the temporary workspace root path. Attempts to escape via relative paths are rejected at tool execution time.
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] p-4 font-mono text-xs text-slate-700 dark:text-slate-300 overflow-x-auto">
+          <div className="text-brand-600 dark:text-brand-400 font-semibold mb-1.5">Execution Pipeline</div>
+          <p className="leading-relaxed">
+            Upload .ZIP → Baseline Pytest → Architect Analysis → Coder Patch → Pytest Exit Gate → Reviewer Audit → Verified Archive (.ZIP)
           </p>
         </div>
       </section>
-    </div>
+
+      <section className="space-y-4">
+        <h2 className="font-display text-lg sm:text-xl font-bold text-slate-950 dark:text-slate-50">
+          The Three Isolated Agents
+        </h2>
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] divide-y divide-slate-200 dark:divide-slate-800">
+          {AGENT_ROLES.map((agent) => (
+            <div key={agent.name} className="p-4 sm:p-5 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100">
+                  {agent.name}
+                </h3>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] text-slate-700 dark:text-slate-300">
+                  {agent.access}
+                </span>
+              </div>
+              <p className="text-[14px] text-slate-700 dark:text-slate-300 leading-relaxed max-w-[65ch]">
+                {agent.summary}
+              </p>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="font-display text-lg sm:text-xl font-bold text-slate-950 dark:text-slate-50">
+          Pytest Subprocess Truth Gate
+        </h2>
+        <p className="text-[15px] text-slate-700 dark:text-slate-300 leading-[1.7] max-w-[65ch]">
+          LLMs are never asked to decide whether a fix works. Fixsembly relies solely on the exit code returned by executing Pytest inside an isolated subprocess:
+        </p>
+
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 dark:bg-[#0b111e] border-b border-slate-200 dark:border-slate-800 font-mono text-[10px] uppercase text-slate-600 dark:text-slate-400">
+              <tr>
+                <th className="px-4 py-2.5">Exit Code</th>
+                <th className="px-4 py-2.5">Signal</th>
+                <th className="px-4 py-2.5">Graph Routing</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+              {EXIT_CODES.map((row) => (
+                <tr key={row.code}>
+                  <td className="px-4 py-2.5 font-mono font-semibold text-brand-600 dark:text-brand-400 tabular-nums">
+                    {row.code}
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-900 dark:text-slate-100 font-medium">
+                    {row.meaning}
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-600 dark:text-slate-400">{row.routing}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section className="space-y-4">
+        <h2 className="font-display text-lg sm:text-xl font-bold text-slate-950 dark:text-slate-50">
+          Security & Policy Enforcement
+        </h2>
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] p-5 space-y-4">
+          <div>
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>Test File Immutability</span>
+            </h3>
+            <p className="text-[14px] text-slate-700 dark:text-slate-300 leading-relaxed mt-1 max-w-[65ch]">
+              The Coder Agent cannot edit test modules (<code className="font-mono text-xs">test_*.py</code>,{' '}
+              <code className="font-mono text-xs">*_test.py</code>). Any attempt to weaken or remove failing assertions is rejected by policy.
+            </p>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800">
+            <h3 className="flex items-center gap-2 text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>Directory Traversal Containment</span>
+            </h3>
+            <p className="text-[14px] text-slate-700 dark:text-slate-300 leading-relaxed mt-1 max-w-[65ch]">
+              Every file read and patch write resolves against the temporary workspace root; relative path escapes outside the workspace boundary fail closed.
+            </p>
+          </div>
+        </div>
+      </section>
+    </article>
   );
 }

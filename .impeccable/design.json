@@ -1,0 +1,491 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-10T16:54:30Z",
+  "title": "Design System: Fixsembly",
+  "extensions": {
+    "colorMeta": {
+      "electric-indigo": {
+        "role": "primary",
+        "displayName": "Electric Indigo",
+        "canonical": "oklch(58.5% 0.204 277)",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#3730a3", "#4f46e5", "#6366f1", "#818cf8", "#c7d2fe", "#eef2ff"]
+      },
+      "electric-indigo-deep": {
+        "role": "primary",
+        "displayName": "Electric Indigo Deep",
+        "canonical": "oklch(51.1% 0.230 277)",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#3730a3", "#4338ca", "#4f46e5", "#6366f1", "#a5b4fc", "#eef2ff"]
+      },
+      "electric-indigo-soft": {
+        "role": "primary",
+        "displayName": "Electric Indigo Soft",
+        "canonical": "oklch(68.0% 0.158 277)",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#4338ca", "#4f46e5", "#6366f1", "#818cf8", "#c7d2fe", "#eef2ff"]
+      },
+      "electric-indigo-tint": {
+        "role": "primary",
+        "displayName": "Electric Indigo Tint",
+        "canonical": "oklch(78.5% 0.104 275)",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#4338ca", "#6366f1", "#818cf8", "#a5b4fc", "#e0e7ff", "#eef2ff"]
+      },
+      "electric-indigo-ink": {
+        "role": "primary",
+        "displayName": "Electric Indigo Ink",
+        "canonical": "oklch(45.7% 0.215 277)",
+        "tonalRamp": ["#1e1b4b", "#312e81", "#3730a3", "#4338ca", "#4f46e5", "#6366f1", "#a5b4fc", "#eef2ff"]
+      },
+      "architect-cyan": {
+        "role": "secondary",
+        "displayName": "Architect Cyan",
+        "canonical": "oklch(75.4% 0.139 233)",
+        "tonalRamp": [
+          "oklch(16.0% 0.035 233)",
+          "oklch(28.0% 0.068 233)",
+          "oklch(42.0% 0.105 233)",
+          "oklch(56.0% 0.135 233)",
+          "oklch(68.5% 0.148 237)",
+          "oklch(75.4% 0.139 233)",
+          "oklch(87.0% 0.078 233)",
+          "oklch(95.0% 0.025 233)"
+        ]
+      },
+      "architect-cyan-deep": {
+        "role": "secondary",
+        "displayName": "Architect Cyan Deep",
+        "canonical": "oklch(68.5% 0.148 237)",
+        "tonalRamp": [
+          "oklch(16.0% 0.038 237)",
+          "oklch(28.0% 0.072 237)",
+          "oklch(42.0% 0.112 237)",
+          "oklch(56.0% 0.140 237)",
+          "oklch(68.5% 0.148 237)",
+          "oklch(77.0% 0.120 237)",
+          "oklch(87.0% 0.068 237)",
+          "oklch(95.0% 0.022 237)"
+        ]
+      },
+      "pytest-emerald": {
+        "role": "secondary",
+        "displayName": "Pytest Emerald",
+        "canonical": "oklch(69.6% 0.149 162)",
+        "tonalRamp": [
+          "oklch(16.0% 0.036 162)",
+          "oklch(28.0% 0.070 162)",
+          "oklch(42.0% 0.105 162)",
+          "oklch(59.6% 0.127 163)",
+          "oklch(69.6% 0.149 162)",
+          "oklch(77.3% 0.153 163)",
+          "oklch(87.0% 0.080 162)",
+          "oklch(95.0% 0.024 162)"
+        ]
+      },
+      "pytest-emerald-deep": {
+        "role": "secondary",
+        "displayName": "Pytest Emerald Deep",
+        "canonical": "oklch(59.6% 0.127 163)",
+        "tonalRamp": [
+          "oklch(16.0% 0.034 163)",
+          "oklch(28.0% 0.066 163)",
+          "oklch(42.0% 0.098 163)",
+          "oklch(59.6% 0.127 163)",
+          "oklch(69.6% 0.149 162)",
+          "oklch(77.3% 0.153 163)",
+          "oklch(87.0% 0.075 163)",
+          "oklch(95.0% 0.022 163)"
+        ]
+      },
+      "pytest-emerald-bright": {
+        "role": "secondary",
+        "displayName": "Pytest Emerald Bright",
+        "canonical": "oklch(77.3% 0.153 163)",
+        "tonalRamp": [
+          "oklch(16.0% 0.036 163)",
+          "oklch(28.0% 0.070 163)",
+          "oklch(44.0% 0.110 163)",
+          "oklch(59.6% 0.127 163)",
+          "oklch(69.6% 0.149 162)",
+          "oklch(77.3% 0.153 163)",
+          "oklch(88.0% 0.082 163)",
+          "oklch(95.0% 0.024 163)"
+        ]
+      },
+      "assertion-rose": {
+        "role": "secondary",
+        "displayName": "Assertion Rose",
+        "canonical": "oklch(64.5% 0.215 16)",
+        "tonalRamp": [
+          "oklch(16.0% 0.052 16)",
+          "oklch(28.0% 0.102 16)",
+          "oklch(42.0% 0.158 16)",
+          "oklch(58.6% 0.222 18)",
+          "oklch(64.5% 0.215 16)",
+          "oklch(71.9% 0.169 13)",
+          "oklch(86.0% 0.082 16)",
+          "oklch(95.0% 0.025 16)"
+        ]
+      },
+      "assertion-rose-deep": {
+        "role": "secondary",
+        "displayName": "Assertion Rose Deep",
+        "canonical": "oklch(58.6% 0.222 18)",
+        "tonalRamp": [
+          "oklch(16.0% 0.054 18)",
+          "oklch(28.0% 0.106 18)",
+          "oklch(42.0% 0.162 18)",
+          "oklch(58.6% 0.222 18)",
+          "oklch(64.5% 0.215 16)",
+          "oklch(74.0% 0.158 18)",
+          "oklch(86.0% 0.080 18)",
+          "oklch(95.0% 0.024 18)"
+        ]
+      },
+      "assertion-rose-bright": {
+        "role": "secondary",
+        "displayName": "Assertion Rose Bright",
+        "canonical": "oklch(71.9% 0.169 13)",
+        "tonalRamp": [
+          "oklch(16.0% 0.048 13)",
+          "oklch(28.0% 0.095 13)",
+          "oklch(44.0% 0.148 13)",
+          "oklch(58.6% 0.222 18)",
+          "oklch(64.5% 0.215 16)",
+          "oklch(71.9% 0.169 13)",
+          "oklch(87.0% 0.078 13)",
+          "oklch(95.0% 0.024 13)"
+        ]
+      },
+      "audit-amber": {
+        "role": "secondary",
+        "displayName": "Audit Amber",
+        "canonical": "oklch(76.9% 0.165 70)",
+        "tonalRamp": [
+          "oklch(16.0% 0.042 70)",
+          "oklch(28.0% 0.078 70)",
+          "oklch(44.0% 0.122 70)",
+          "oklch(60.0% 0.150 70)",
+          "oklch(76.9% 0.165 70)",
+          "oklch(83.7% 0.164 84)",
+          "oklch(90.0% 0.090 75)",
+          "oklch(95.0% 0.032 75)"
+        ]
+      },
+      "audit-amber-bright": {
+        "role": "secondary",
+        "displayName": "Audit Amber Bright",
+        "canonical": "oklch(83.7% 0.164 84)",
+        "tonalRamp": [
+          "oklch(16.0% 0.042 84)",
+          "oklch(28.0% 0.076 84)",
+          "oklch(44.0% 0.118 84)",
+          "oklch(62.0% 0.146 84)",
+          "oklch(76.9% 0.165 70)",
+          "oklch(83.7% 0.164 84)",
+          "oklch(91.0% 0.088 84)",
+          "oklch(95.0% 0.030 84)"
+        ]
+      },
+      "obsidian-ground": {
+        "role": "neutral",
+        "displayName": "Obsidian Ground",
+        "canonical": "oklch(16.0% 0.020 266)",
+        "tonalRamp": ["#090d16", "#0b111e", "#0f172a", "#151f32", "#1e293b", "#334155", "#cbd5e1", "#f8fafc"]
+      },
+      "condenser-chrome": {
+        "role": "neutral",
+        "displayName": "Condenser Chrome",
+        "canonical": "oklch(17.9% 0.029 265)",
+        "tonalRamp": ["#090d16", "#0b111e", "#0f172a", "#151f32", "#1e293b", "#475569", "#cbd5e1", "#f8fafc"]
+      },
+      "assay-plate": {
+        "role": "neutral",
+        "displayName": "Assay Plate",
+        "canonical": "oklch(20.8% 0.040 266)",
+        "tonalRamp": ["#090d16", "#0b111e", "#0f172a", "#151f32", "#1e293b", "#334155", "#94a3b8", "#f8fafc"]
+      },
+      "condenser-well": {
+        "role": "neutral",
+        "displayName": "Condenser Well",
+        "canonical": "oklch(24.0% 0.039 263)",
+        "tonalRamp": ["#090d16", "#0b111e", "#0f172a", "#151f32", "#1e293b", "#475569", "#94a3b8", "#f8fafc"]
+      },
+      "reticle-border": {
+        "role": "neutral",
+        "displayName": "Reticle Border",
+        "canonical": "oklch(27.9% 0.037 260)",
+        "tonalRamp": ["#090d16", "#0f172a", "#151f32", "#1e293b", "#334155", "#64748b", "#cbd5e1", "#f8fafc"]
+      },
+      "slate-control-border": {
+        "role": "neutral",
+        "displayName": "Slate Control Border",
+        "canonical": "oklch(37.2% 0.039 257)",
+        "tonalRamp": ["#090d16", "#0f172a", "#1e293b", "#334155", "#475569", "#94a3b8", "#cbd5e1", "#f8fafc"]
+      },
+      "dark-ink-primary": {
+        "role": "neutral",
+        "displayName": "Dark Ink Primary",
+        "canonical": "oklch(98.4% 0.003 248)",
+        "tonalRamp": ["#090d16", "#0f172a", "#1e293b", "#475569", "#94a3b8", "#cbd5e1", "#f1f5f9", "#f8fafc"]
+      },
+      "dark-ink-secondary": {
+        "role": "neutral",
+        "displayName": "Dark Ink Secondary",
+        "canonical": "oklch(86.9% 0.020 253)",
+        "tonalRamp": ["#090d16", "#0f172a", "#1e293b", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#f8fafc"]
+      },
+      "dark-ink-muted": {
+        "role": "neutral",
+        "displayName": "Dark Ink Muted",
+        "canonical": "oklch(71.1% 0.035 257)",
+        "tonalRamp": ["#090d16", "#0f172a", "#1e293b", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#f8fafc"]
+      },
+      "lab-ground": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Ground",
+        "canonical": "oklch(97.3% 0.006 265)",
+        "tonalRamp": ["#0f172a", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f4f6fa", "#ffffff"]
+      },
+      "lab-surface": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Surface",
+        "canonical": "oklch(100.0% 0.000 90)",
+        "tonalRamp": ["#0f172a", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f8fafc", "#ffffff"]
+      },
+      "lab-well": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Well",
+        "canonical": "oklch(96.0% 0.008 254)",
+        "tonalRamp": ["#0f172a", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#eef2f7", "#ffffff"]
+      },
+      "lab-subplate": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Subplate",
+        "canonical": "oklch(98.4% 0.003 248)",
+        "tonalRamp": ["#0f172a", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f8fafc", "#ffffff"]
+      },
+      "lab-hairline": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Hairline",
+        "canonical": "oklch(92.9% 0.013 256)",
+        "tonalRamp": ["#0f172a", "#334155", "#64748b", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f4f6fa", "#ffffff"]
+      },
+      "lab-control-border": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Control Border",
+        "canonical": "oklch(86.9% 0.020 253)",
+        "tonalRamp": ["#0f172a", "#334155", "#475569", "#94a3b8", "#cbd5e1", "#e2e8f0", "#f4f6fa", "#ffffff"]
+      },
+      "lab-ink-muted": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Muted Ink",
+        "canonical": "oklch(44.6% 0.037 257)",
+        "tonalRamp": ["#090d16", "#0f172a", "#334155", "#475569", "#64748b", "#94a3b8", "#cbd5e1", "#f8fafc"]
+      },
+      "lab-ink-primary": {
+        "role": "neutral",
+        "displayName": "Daylight Lab Primary Ink",
+        "canonical": "oklch(20.8% 0.040 266)",
+        "tonalRamp": ["#090d16", "#0f172a", "#1e293b", "#334155", "#475569", "#94a3b8", "#cbd5e1", "#ffffff"]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "Landing hero headline ('Three Agents. One Verified Fix.') in Archivo 800."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Landing section headings, workspace page titles, and Health subsystem status readouts."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Compartment panel headers, modal titles, and pipeline card headings."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Operational prose, table cells, form inputs, and Architecture Docs reading width (max 65ch)."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Monospace specimen coordinates, status badges, compact StatCard inline values, table column headers, and terminal telemetry."
+      }
+    },
+    "shadows": [
+      {
+        "name": "modal-portal",
+        "value": "0 25px 50px -12px rgba(0, 0, 0, 0.25)",
+        "purpose": "Reserved strictly for the centered AuthModal dialog over the flat 75% backdrop."
+      },
+      {
+        "name": "toast-floating",
+        "value": "0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1)",
+        "purpose": "Reserved strictly for fixed bottom-right ToastProvider status notifications."
+      },
+      {
+        "name": "range-thumb",
+        "value": "0 1px 4px rgba(0, 0, 0, 0.3)",
+        "purpose": "Subtle tactile separation on the 18px circular thumb of .fx-range."
+      },
+      {
+        "name": "focus-ring",
+        "value": "0 0 0 2px #090d16, 0 0 0 4px #6366f1",
+        "purpose": "Global keyboard :focus-visible ring with 2px ground offset."
+      },
+      {
+        "name": "stepper-active-ring",
+        "value": "0 0 0 2px rgba(99, 102, 241, 0.2)",
+        "purpose": "Active stage border halo inside AgentStepper without vertical shadow lift."
+      }
+    ],
+    "motion": [
+      {
+        "name": "well-focus-ring",
+        "value": "180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Border and subtle tint focus transition when selecting specimen wells in the 4-well matrix."
+      },
+      {
+        "name": "theme-transition",
+        "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)",
+        "purpose": "Color and border transitions across buttons, theme toggles, and table rows."
+      },
+      {
+        "name": "active-pulse",
+        "value": "2s cubic-bezier(0.4, 0, 0.6, 1) infinite",
+        "purpose": "Pulse indicator on live active repair status dots in Overview and AgentStepper."
+      },
+      {
+        "name": "spinner-rotate",
+        "value": "1s linear infinite",
+        "purpose": "Execution spinner on running AgentStepper stages and async launch buttons."
+      },
+      {
+        "name": "loader-spin",
+        "value": "3s linear infinite",
+        "purpose": "Slow continuous rotation on the FixsemblyLoader tripartite icon."
+      }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Primary launch and dispatch CTA across Landing, Studio, and AuthModal.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><span>Launch Studio</span><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14\"/><path d=\"m12 5 7 7-7 7\"/></svg></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 20px; border: none; border-radius: 6px; background: #4f46e5; color: #ffffff; font-family: 'Schibsted Grotesk', system-ui, sans-serif; font-size: 14px; font-weight: 600; line-height: 1.25; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-primary:hover { background: #6366f1; } .ds-btn-primary:active { background: #4338ca; } .ds-btn-primary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--fx-ground, #090d16), 0 0 0 4px #6366f1; }"
+    },
+    {
+      "name": "Verification Demo Button",
+      "kind": "button",
+      "refersTo": "button-verify",
+      "description": "One-click Buggy Calculator benchmark trigger using semantic emerald signal framing.",
+      "html": "<button type=\"button\" class=\"ds-btn-verify\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><polygon points=\"6 3 20 12 6 21 6 3\"/></svg><span>Run Buggy Calculator Demo</span></button>",
+      "css": ".ds-btn-verify { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px; border: 1px solid rgba(16, 185, 129, 0.45); border-radius: 6px; background: rgba(16, 185, 129, 0.1); color: #6ee7b7; font-family: 'Schibsted Grotesk', system-ui, sans-serif; font-size: 12px; font-weight: 600; line-height: 1.25; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-verify:hover { background: rgba(16, 185, 129, 0.16); } .ds-btn-verify:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--fx-ground, #090d16), 0 0 0 4px #6366f1; }"
+    },
+    {
+      "name": "Secondary Surface Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Secondary surface action used for Refresh, Ping Engine, and Documentation links.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/><path d=\"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16\"/><path d=\"M8 16H3v5\"/></svg><span>Refresh</span></button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 38px; padding: 6px 12px; border: 1px solid var(--fx-border, #334155); border-radius: 6px; background: var(--fx-surface, #0f172a); color: var(--fx-text, #e2e8f0); font-family: 'Schibsted Grotesk', system-ui, sans-serif; font-size: 12px; font-weight: 500; line-height: 1.25; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1), border-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-btn-secondary:hover { background: #1e293b; border-color: #475569; } .ds-btn-secondary:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--fx-ground, #090d16), 0 0 0 4px #6366f1; }"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input-text",
+      "description": "Recessed guest engineer and authentication field with indigo caret and focus ring.",
+      "html": "<input type=\"text\" class=\"ds-input-text\" placeholder=\"Enter engineer name (optional)...\" aria-label=\"Engineer name\" />",
+      "css": ".ds-input-text { width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid #334155; border-radius: 6px; background: var(--fx-surface, #0f172a); color: var(--fx-text, #f8fafc); caret-color: var(--fx-accent, #6366f1); font-family: 'Schibsted Grotesk', system-ui, sans-serif; font-size: 14px; line-height: 1.5; transition: border-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-input-text::placeholder { color: var(--fx-muted, #94a3b8); } .ds-input-text:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--fx-ground, #090d16), 0 0 0 4px #6366f1; }"
+    },
+    {
+      "name": "Run Status Badge",
+      "kind": "chip",
+      "refersTo": "chip-status",
+      "description": "Monospace semantic verification chip paired with a 6px circular signal indicator.",
+      "html": "<span class=\"ds-chip-status\"><span class=\"ds-chip-dot\" aria-hidden=\"true\"></span>EXIT 0 · PASSED</span>",
+      "css": ".ds-chip-status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid rgba(16, 185, 129, 0.35); border-radius: 4px; background: rgba(16, 185, 129, 0.1); color: #6ee7b7; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; font-variant-numeric: tabular-nums; white-space: nowrap; } .ds-chip-dot { width: 6px; height: 6px; border-radius: 9999px; background: #10b981; flex-shrink: 0; }"
+    },
+    {
+      "name": "Top Navigation Bar",
+      "kind": "nav",
+      "refersTo": "nav-top",
+      "description": "Sticky 56px operational header housing tripartite brand mark, route links, engine liveness pill, and session action.",
+      "html": "<header class=\"ds-navbar\"><div class=\"ds-nav-left\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 48 48\" fill=\"none\" aria-hidden=\"true\"><path d=\"M24 4L41.32 14V34L24 44L6.68 34V14L24 4Z\" stroke=\"#475569\" stroke-width=\"1.5\" stroke-dasharray=\"2 3\" opacity=\"0.7\"/><path d=\"M24 6L38 14.5L30 20L24 16L18 20L10 14.5L24 6Z\" fill=\"#38bdf8\" fill-opacity=\"0.9\"/><path d=\"M9 16.5L16.5 21L16.5 29L10 33L4 23.5L9 16.5Z\" fill=\"#6366f1\" fill-opacity=\"0.9\"/><path d=\"M39 16.5L44 23.5L38 33L31.5 29L31.5 21L39 16.5Z\" fill=\"#10b981\" fill-opacity=\"0.9\"/><circle cx=\"24\" cy=\"24\" r=\"5\" fill=\"#0f172a\" stroke=\"#6366f1\" stroke-width=\"2\"/><circle cx=\"24\" cy=\"24\" r=\"2.5\" fill=\"#10b981\"/></svg><span class=\"ds-wordmark\">Fixsembly</span></div><nav class=\"ds-nav-links\" aria-label=\"Primary\"><a href=\"#overview\" class=\"ds-nav-link ds-nav-link-active\">Overview</a><a href=\"#new\" class=\"ds-nav-link\">New Repair</a><a href=\"#history\" class=\"ds-nav-link\">History</a></nav><div class=\"ds-nav-right\"><span class=\"ds-engine-pill\"><span class=\"ds-engine-dot\" aria-hidden=\"true\"></span>Engine Online</span><button type=\"button\" class=\"ds-nav-signin\">Sign In</button></div></header>",
+      "css": ".ds-navbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 56px; padding: 0 20px; background: #0b111e; border-bottom: 1px solid #1e293b; color: #cbd5e1; font-family: 'Schibsted Grotesk', system-ui, sans-serif; } .ds-nav-left { display: flex; align-items: center; gap: 10px; } .ds-wordmark { font-family: 'Archivo', system-ui, sans-serif; font-size: 18px; font-weight: 700; letter-spacing: -0.025em; color: #f8fafc; } .ds-nav-links { display: flex; align-items: center; gap: 20px; } .ds-nav-link { font-size: 12px; font-weight: 500; letter-spacing: 0.025em; color: #cbd5e1; text-decoration: none; transition: color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-nav-link:hover { color: #ffffff; } .ds-nav-link-active { color: #818cf8; font-weight: 600; } .ds-nav-right { display: flex; align-items: center; gap: 10px; } .ds-engine-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 6px; border: 1px solid rgba(16, 185, 129, 0.3); background: rgba(16, 185, 129, 0.1); color: #6ee7b7; font-size: 11px; font-weight: 500; } .ds-engine-dot { width: 6px; height: 6px; border-radius: 9999px; background: #10b981; } .ds-nav-signin { min-height: 36px; padding: 8px 14px; border: none; border-radius: 6px; background: #4f46e5; color: #ffffff; font-size: 12px; font-weight: 600; cursor: pointer; transition: background-color 150ms cubic-bezier(0.4, 0, 0.2, 1); } .ds-nav-signin:hover { background: #6366f1; } .ds-nav-signin:focus-visible, .ds-nav-link:focus-visible { outline: none; box-shadow: 0 0 0 2px #090d16, 0 0 0 4px #6366f1; border-radius: 4px; }"
+    },
+    {
+      "name": "Ruled Telemetry Stat Compartment",
+      "kind": "card",
+      "refersTo": "card-compartment",
+      "description": "Compact inline horizontal ruled telemetry bar replacing floating metric cards in Control Center.",
+      "html": "<div class=\"ds-stat-strip\"><div class=\"ds-stat-cell\"><div class=\"ds-stat-meta\"><div class=\"ds-stat-head\"><span class=\"ds-stat-dot ds-dot-indigo\" aria-hidden=\"true\"></span><span class=\"ds-stat-title\">TOTAL REPAIRS</span></div><p class=\"ds-stat-sub\">Recorded repair pipelines</p></div><span class=\"ds-stat-value\">12</span></div><div class=\"ds-stat-cell\"><div class=\"ds-stat-meta\"><div class=\"ds-stat-head\"><span class=\"ds-stat-dot ds-dot-emerald\" aria-hidden=\"true\"></span><span class=\"ds-stat-title\">VERIFIED PASS RATE</span></div><p class=\"ds-stat-sub\">11 of 12 verified exit 0</p></div><span class=\"ds-stat-value\">92%</span></div></div>",
+      "css": ".ds-stat-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--fx-border, #1e293b); border-radius: 8px; background: var(--fx-surface, #0f172a); overflow: hidden; } .ds-stat-cell { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; } .ds-stat-cell + .ds-stat-cell { border-left: 1px solid var(--fx-border, #1e293b); } .ds-stat-meta { min-width: 0; } .ds-stat-head { display: flex; align-items: center; gap: 8px; } .ds-stat-title { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--fx-text, #cbd5e1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-stat-dot { width: 8px; height: 8px; border-radius: 9999px; flex-shrink: 0; } .ds-dot-indigo { background: #6366f1; } .ds-dot-emerald { background: #10b981; } .ds-stat-sub { margin: 4px 0 0; font-family: 'Schibsted Grotesk', system-ui, sans-serif; font-size: 11px; color: var(--fx-muted, #94a3b8); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .ds-stat-value { flex-shrink: 0; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 18px; font-weight: 600; line-height: 1.25; font-variant-numeric: tabular-nums; color: var(--fx-text, #f8fafc); }"
+    },
+    {
+      "name": "Assay Well Card",
+      "kind": "custom",
+      "refersTo": "assay-well",
+      "description": "Interactive specimen cell inside the 4-well dark-field matrix isolating a pipeline stage on click.",
+      "html": "<button type=\"button\" class=\"ds-assay-well\" aria-pressed=\"true\"><div class=\"ds-well-top\"><span class=\"ds-well-coord\">WELL B2 · PYTEST</span><span class=\"ds-well-badge\"><span class=\"ds-well-dot\" aria-hidden=\"true\"></span>EXIT 0</span></div><div><div class=\"ds-well-title\">4 / 4 Assertions Passed</div><p class=\"ds-well-summary\">0.38s subprocess pass · Reviewer low-risk sign-off</p></div></button>",
+      "css": ".ds-assay-well { width: 100%; min-height: 144px; padding: 16px; display: flex; flex-direction: column; justify-content: space-between; text-align: left; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.45); background: var(--fx-surface, #0f172a); cursor: pointer; transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-assay-well:hover { border-color: rgba(16, 185, 129, 0.75); } .ds-assay-well[aria-pressed=\"true\"] { border-color: #34d399; background: rgba(16, 185, 129, 0.06); } .ds-assay-well:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--fx-ground, #090d16), 0 0 0 4px #6366f1; } .ds-well-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; margin-bottom: 12px; } .ds-well-coord { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; font-weight: 600; letter-spacing: 0.05em; color: var(--fx-muted, #94a3b8); } .ds-well-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 4px; border: 1px solid rgba(16, 185, 129, 0.35); background: rgba(16, 185, 129, 0.1); color: #6ee7b7; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 10px; font-weight: 600; white-space: nowrap; } .ds-well-dot { width: 6px; height: 6px; border-radius: 9999px; background: #10b981; } .ds-well-title { font-family: 'JetBrains Mono', Consolas, monospace; font-size: 13px; font-weight: 600; color: var(--fx-text, #f1f5f9); margin-bottom: 4px; } .ds-well-summary { margin: 0; font-family: 'JetBrains Mono', Consolas, monospace; font-size: 11px; line-height: 1.375; color: #cbd5e1; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Dark-Field Assay Plate",
+    "overview": "Fixsembly is designed as an observational scientific verification plate rather than a marketing showcase. Every surface behaves like a precision dark-field microscope slide where failing assertions, read-only Architect traces, immutable Coder patches, and OS subprocess Pytest exit codes sit inside calibrated hairline-divided compartments. The default dark-field ground sets deep obsidian contrast so semantic stage telemetry registers immediately without decorative clutter, paired with a high-contrast daylight laboratory counterpart toggled from the header.\n\nThe aesthetic rejects generic SaaS ornamentation: there is zero gradient hero typography, zero frosted-glass `backdrop-filter` blur, zero floating card stacks with heavy ambient drop shadows, and zero promotional eyebrow pills above primary headlines. Information density stays crisp and tabular across both public entry (`/`) and operational views (`/overview`, `/repair/new`, `/repair/:runId`, `/history`, `/health`, `/docs`), relying on tonal surface steps, 1px hairline grids, and monospace execution readouts.",
+    "keyCharacteristics": [
+      "Hairline-bounded compartments (`1px` borders and shared grid dividers) replacing floating shadow cards",
+      "Dual-polarity precision: Dark-Field primary (`#090d16` ground / `#0f172a` plates) with Daylight Laboratory counterpart (`#f4f6fa` ground / `#ffffff` plates)",
+      "Strict semantic color isolation: Indigo (`#6366f1`) for primary action & Coder locks, Cyan (`#38bdf8`) for Architect traces, Emerald (`#10b981`) for Exit Code 0 clearance, Rose (`#f43f5e`) for failing assertions, and Amber (`#f59e0b`) for verification warnings",
+      "Self-hosted type triad (`Archivo` display, `Schibsted Grotesk` UI, `JetBrains Mono` telemetry) with `tabular-nums` alignment on counts, durations, and iteration indices",
+      "Optical dark-field condenser spotlight (`radial-gradient`) with subtle dashed SVG reticle alignment behind the 4-well specimen matrix"
+    ],
+    "rules": [
+      {
+        "name": "The Execution Signal Rule",
+        "body": "Semantic hues never decorate chrome or marketing prose; Cyan (`#38bdf8`), Indigo (`#6366f1`), Emerald (`#10b981`), Rose (`#f43f5e`), and Amber (`#f59e0b`) appear strictly to identify an agent boundary or a verified execution state.",
+        "section": "colors"
+      },
+      {
+        "name": "The No-Gradient-Text Rule",
+        "body": "Display and headline typography always renders in solid high-contrast ink or solid primary indigo (`#4f46e5` light / `#818cf8` dark)—never gradient-clipped text. SVG gradients belong strictly inside the tripartite `FixsemblyIcon` mark.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Instrument Rule",
+        "body": "Every numeric counter, run ID prefix, duration, iteration ratio (`1 / 5`), and diff addition/deletion count applies `font-variant-numeric: tabular-nums` so streaming SSE updates never shift column alignment.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat-By-Default Rule",
+        "body": "In-flow cards, wells, tables, and terminals carry zero drop shadow; depth is communicated strictly through surface value stepping and 1px hairline boundaries.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Condenser Spotlight Rule",
+        "body": "Subtle radial luminescence (`.dark-field-condenser`: `#151f32` center to `#0b111e` edge in dark mode; `#e2e8f0` to `#eef2f7` in light mode) belongs only behind the 4-well specimen matrix, reinforced by non-interactive `1px` dashed SVG reticle lines.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "**Do** preserve both polarity CSS variables (`:root` `#f4f6fa`/`#ffffff` and `html.dark` `#090d16`/`#0f172a`) so every surface and border adapts cleanly when toggled from the header.",
+      "**Do** separate adjacent metrics and pipeline stages with `1px` hairline borders and shared `divide-x`/`divide-y` grids instead of individual shadowed cards.",
+      "**Do** reserve semantic colors strictly for execution states and agent roles (`#38bdf8` Architect, `#6366f1` Coder/Primary, `#10b981` Pytest Pass/Reviewer, `#f43f5e` Failure, `#f59e0b` Warning).",
+      "**Do** enforce `tabular-nums` and `JetBrains Mono` on every run ID, well coordinate, duration, iteration counter, and terminal line index.",
+      "**Do** keep `Terminal` log bodies locked to `#090d16` even in light mode so Pytest tracebacks retain dark-field readability."
+    ],
+    "donts": [
+      "**Don't** place gradient fills on display headings, add decorative `backdrop-filter` glass blur, or insert eyebrow pills above hero titles.",
+      "**Don't** apply drop shadows to in-flow cards, specimen wells, or navigation rails; shadows are restricted to floating `AuthModal` and `Toast` portals (plus the range thumb).",
+      "**Don't** fabricate placeholder benchmarks, customer logos, or synthetic pass rates in empty states; render explicit honest empty telemetry (`—`) with direct launch links.",
+      "**Don't** use external CDN font links or icon font stylesheets; keep `Archivo`, `Schibsted Grotesk`, and `JetBrains Mono` self-hosted in `/fonts/`.",
+      "**Don't** split `4px` status pills into tall rounded-full marketing capsules; keep badges rectangular (`4px`–`6px` radius) with `6px` circular signal dots inside."
+    ]
+  }
+}
