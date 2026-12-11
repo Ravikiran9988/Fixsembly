@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from backend.api.auth import get_optional_current_user
 from backend.api.runs import _check_run_access, create_run
-from backend.core.config import settings
+from backend.core.config import Settings, settings
 from backend.execution.factory import (
     UnsafeLocalExecutionError,
     get_execution_backend,
@@ -32,7 +32,9 @@ def test_optional_auth_allows_requests_without_credentials():
 def test_guest_run_routes_require_a_session_id(monkeypatch):
     # The strict missing-session behaviour is required in production.
     monkeypatch.setattr(settings, "env", "production")
-    monkeypatch.setattr(settings, "validate_production_llm_config", lambda: None)
+    # Settings is a Pydantic model: patch the method on its class, not the
+    # singleton instance, so monkeypatch teardown can restore it safely.
+    monkeypatch.setattr(Settings, "validate_production_llm_config", lambda self: None)
     client = TestClient(create_app())
     response = client.get("/api/runs/nonexistent/status")
 
@@ -117,7 +119,9 @@ def test_invalid_bearer_token_never_falls_back_to_guest_session():
 
 def test_production_guest_run_routes_reject_short_session_ids(monkeypatch):
     monkeypatch.setattr(settings, "env", "production")
-    monkeypatch.setattr(settings, "validate_production_llm_config", lambda: None)
+    # Settings is a Pydantic model: patch the method on its class, not the
+    # singleton instance, so monkeypatch teardown can restore it safely.
+    monkeypatch.setattr(Settings, "validate_production_llm_config", lambda self: None)
     client = TestClient(create_app())
     response = client.get(
         "/api/runs/nonexistent/status",
