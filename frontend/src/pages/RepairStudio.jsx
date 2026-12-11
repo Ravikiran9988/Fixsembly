@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, Link } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
   Code2,
   Terminal as TerminalIcon,
@@ -12,12 +12,13 @@ import {
   ArrowLeft,
   Compass,
   RefreshCw,
+  RotateCcw,
 } from 'lucide-react';
 import AgentStepper from '../components/AgentStepper';
 import Terminal from '../components/Terminal';
 import MonacoDiff from '../components/MonacoDiff';
 import ReviewAudit from '../components/ReviewAudit';
-import { getRunStatus, getRunResults, cancelRun } from '../api/runs';
+import { getRunStatus, getRunResults, cancelRun, retryRun } from '../api/runs';
 import { useRunStream } from '../api/sse';
 import { useToast } from '../context/ToastContext';
 import { isTerminalStatus, triggerRunDownload } from '../utils/runStatus';
@@ -30,6 +31,7 @@ import {
 
 export default function RepairStudio() {
   const { runId } = useParams();
+  const navigate = useNavigate();
   const toast = useToast();
   const [activeTab, setActiveTab] = useState('diff');
   const [statusData, setStatusData] = useState(null);
@@ -37,12 +39,18 @@ export default function RepairStudio() {
   const [loadError, setLoadError] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [showRetryPanel, setShowRetryPanel] = useState(false);
+  const [retryMaxIterations, setRetryMaxIterations] = useState(5);
+  const [retryInstructions, setRetryInstructions] = useState('');
   const [selectedIteration, setSelectedIteration] = useState(null);
   const [filterTimelineByIter, setFilterTimelineByIter] = useState(false);
 
   useEffect(() => {
     setSelectedIteration(null);
     setFilterTimelineByIter(false);
+    setShowRetryPanel(false);
+    setIsRetrying(false);
   }, [runId]);
 
   const loadData = useCallback(async () => {
@@ -119,6 +127,31 @@ export default function RepairStudio() {
       toast.error('Download failed: ' + (err.message || 'Unable to export repaired ZIP'));
     } finally {
       setIsDownloading(false);
+    }
+  };
+
+  const handleToggleRetry = () => {
+    if (!showRetryPanel) {
+      setRetryMaxIterations(statusData?.max_iterations || 5);
+      setRetryInstructions(statusData?.custom_instructions || '');
+    }
+    setShowRetryPanel((prev) => !prev);
+  };
+
+  const handleConfirmRetry = async (e) => {
+    e.preventDefault();
+    if (!runId || isRetrying) return;
+    setIsRetrying(true);
+    try {
+      const created = await retryRun(runId, {
+        maxIterations: retryMaxIterations,
+        customInstructions: retryInstructions,
+      });
+      toast.success('Fresh isolated retry run launched');
+      navigate(`/repair/${created.run_id}`);
+    } catch (err) {
+      toast.error('Retry failed: ' + (err.message || 'Unable to relaunch run'));
+      setIsRetrying(false);
     }
   };
 
@@ -208,6 +241,19 @@ export default function RepairStudio() {
             >
               <XCircle className="h-3.5 w-3.5" />
               <span>{isCancelling ? 'Cancelling...' : 'Cancel Run'}</span>
+            </button>
+          )}
+
+          {isTerminal && !isSuccess && (
+            <button
+              type="button"
+              onClick={handleToggleRetry}
+              disabled={isRetrying}
+              aria-expanded={showRetryPanel}
+              className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-semibold px-3.5 py-2 rounded-md transition border border-brand-500/40 bg-brand-500/10 hover:bg-brand-500/20 text-brand-700 dark:text-brand-300 disabled:opacity-60"
+            >
+              <RotateCcw className={`h-3.5 w-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
+              <span>{showRetryPanel ? 'Close Retry' : 'Retry Run'}</span>
             </button>
           )}
 
@@ -358,6 +404,65 @@ export default function RepairStudio() {
             </p>
           </div>
         </div>
+      )}
+
+      {showRetryPanel && isTerminal && !isSuccess && (
+        <form
+          onSubmit={handleConfirmRetry}
+          className="rounded-lg border border-brand-500/35 bg-white dark:bg-[#0f172a] p-4 space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-xs font-semibold text-slate-950 dark:text-slate-50 font-mono uppercase tracking-wider">
+                Re-Run From Clean Baseline
+              </h2>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400">
+                Creates an isolated fresh workspace copy from the original archive without overwriting this run.
+              </p>
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs font-mono text-slate-700 dark:text-slate-300 tabular-nums">
+              <span>Max Iterations:</span>
+              <input
+                type="number"
+                min="1"
+                max="10"
+                value={retryMaxIterations}
+                onChange={(e) => setRetryMaxIterations(Math.min(10, Math.max(1, parseInt(e.target.value, 10) || 1)))}
+                className="w-16 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-2 py-1 text-xs text-slate-900 dark:text-slate-100"
+              />
+            </label>
+          </div>
+
+          <div>
+            <textarea
+              rows={2}
+              maxLength={2000}
+              value={retryInstructions}
+              onChange={(e) => setRetryInstructions(e.target.value)}
+              placeholder="Optional updated repair hints or constraints..."
+              aria-label="Updated repair hints or constraints"
+              className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#090d16] px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400"
+            />
+          </div>
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setShowRetryPanel(false)}
+              className="min-h-[34px] px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isRetrying}
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition disabled:opacity-60"
+            >
+              <RotateCcw className={`h-3.5 w-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
+              <span>{isRetrying ? 'Launching...' : 'Launch Retry Run'}</span>
+            </button>
+          </div>
+        </form>
       )}
 
       {statusData?.custom_instructions && (

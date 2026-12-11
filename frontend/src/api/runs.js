@@ -27,6 +27,20 @@ export async function cancelRun(runId) {
   });
 }
 
+export async function retryRun(runId, { maxIterations = null, customInstructions = undefined } = {}) {
+  const payload = {};
+  if (typeof maxIterations === 'number' && !Number.isNaN(maxIterations)) {
+    payload.max_iterations = maxIterations;
+  }
+  if (customInstructions !== undefined) {
+    payload.custom_instructions = typeof customInstructions === 'string' ? customInstructions.trim() : '';
+  }
+  return apiRequest(`/api/runs/${encodeURIComponent(runId)}/retry`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function getRunStatus(runId) {
   return apiRequest(`/api/runs/${runId}/status`);
 }
