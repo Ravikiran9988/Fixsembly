@@ -1,6 +1,5 @@
-import { useState } from 'react';
-import { DiffEditor } from '@monaco-editor/react';
-import { Columns, AlignJustify, FileCode, Plus, Minus } from 'lucide-react';
+import { Editor } from '@monaco-editor/react';
+import { FileCode, Plus, Minus } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
 
 export default function MonacoDiff({ diffData, codeChange }) {
@@ -14,125 +13,72 @@ export default function MonacoDiff({ diffData, codeChange }) {
           No code modifications synthesized yet
         </p>
         <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-          When the Coder Agent applies a targeted patch, the unified diff appears here.
+          The exact patch will appear here after the Coder Agent changes a file.
         </p>
       </div>
     );
   }
 
-  const rawDiff = diffData?.diff || codeChange?.git_diff || '';
-  const changedFiles =
-    diffData?.changed_files?.length
-      ? diffData.changed_files
-      : codeChange?.changed_files?.length
+  // Display the source patch verbatim. Reconstructing a unified diff into two
+  // complete files loses unchanged regions between hunks and can misrepresent
+  // the change, so the read-only editor intentionally preserves the patch.
+  const patch =
+    diffData?.diff ||
+    codeChange?.git_diff ||
+    codeChange?.patch ||
+    '# Patch text is not available for this change.';
+
+  const changedFiles = Array.isArray(diffData?.changed_files) && diffData.changed_files.length
+    ? diffData.changed_files
+    : Array.isArray(codeChange?.changed_files) && codeChange.changed_files.length
       ? codeChange.changed_files
       : codeChange?.file_path
-      ? [codeChange.file_path]
-      : [];
-  const additions = diffData?.additions ?? codeChange?.additions ?? 0;
-  const deletions = diffData?.deletions ?? codeChange?.deletions ?? 0;
+        ? [codeChange.file_path]
+        : [];
 
-  let originalContent = '';
-  let modifiedContent = '';
-
-  const isUnifiedDiff =
-    Boolean(rawDiff) &&
-    (/^@@\s+-\d+/m.test(rawDiff) ||
-      /^diff --git\b/m.test(rawDiff) ||
-      (/^(?:---|\+\+\+)\s+/m.test(rawDiff) && /^[+-][^+-]/m.test(rawDiff)));
-
-  if (isUnifiedDiff) {
-    const origLines = [];
-    const modLines = [];
-    const diffLines = rawDiff.split('\n');
-
-    for (const line of diffLines) {
-      if (
-        line.startsWith('diff --git') ||
-        line.startsWith('index ') ||
-        line.startsWith('---') ||
-        line.startsWith('+++') ||
-        line.startsWith('@@')
-      ) {
-        continue;
-      }
-      if (line.startsWith('-')) {
-        origLines.push(line.slice(1));
-      } else if (line.startsWith('+')) {
-        modLines.push(line.slice(1));
-      } else if (line.startsWith(' ')) {
-        origLines.push(line.slice(1));
-        modLines.push(line.slice(1));
-      } else {
-        origLines.push(line);
-        modLines.push(line);
-      }
-    }
-    originalContent = origLines.join('\n');
-    modifiedContent = modLines.join('\n');
-  } else if (rawDiff || codeChange?.patch) {
-    originalContent = '# Full-file rewrite (no pre-change baseline diff captured)';
-    modifiedContent = rawDiff || codeChange.patch;
-  }
+  const additions = diffData?.additions ?? codeChange?.additions ?? null;
+  const deletions = diffData?.deletions ?? codeChange?.deletions ?? null;
+  const language = diffData?.diff || codeChange?.git_diff
+    ? 'diff'
+    : codeChange?.file_path?.endsWith('.py')
+      ? 'python'
+      : 'plaintext';
 
   return (
     <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#090d16] overflow-hidden flex flex-col h-[460px]">
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 dark:bg-[#0b111e] border-b border-slate-200 dark:border-slate-800 text-xs">
-        <div className="flex items-center gap-2 overflow-x-auto">
+        <div className="flex items-center gap-2 overflow-x-auto min-w-0">
           <FileCode className="h-4 w-4 text-brand-600 dark:text-brand-400 flex-shrink-0" />
-          {changedFiles.length ? changedFiles.map((file, index) => (
-            <span
-              key={i}
-              className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-mono text-[11px]"
-            >
-              {f}
-            </span>
-          ))}
-
-          {(additions > 0 || deletions > 0) && (
-            <div className="flex items-center gap-2 font-mono text-[11px] ml-2 tabular-nums">
-              <span className="text-emerald-700 dark:text-emerald-400 inline-flex items-center">
-                <Plus className="h-3 w-3" />
-                {additions}
+          {changedFiles.length ? (
+            changedFiles.map((file, index) => (
+              <span
+                key={`${file}-${index}`}
+                className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-mono text-[11px] whitespace-nowrap"
+              >
+                {file}
               </span>
-              <span className="text-rose-700 dark:text-rose-400 inline-flex items-center">
-                <Minus className="h-3 w-3" />
-                {deletions}
-              </span>
-            </div>
+            ))
+          ) : (
+            <span className="text-slate-500 dark:text-slate-400 font-mono">Patch preview</span>
           )}
         </div>
 
-        <div className="flex items-center gap-1 bg-slate-200/70 dark:bg-[#090d16] p-0.5 rounded-md border border-slate-200 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => setSideBySide(true)}
-            aria-pressed={sideBySide}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-mono transition ${
-              sideBySide
-                ? 'bg-white dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 border border-slate-300 dark:border-brand-500/35 font-semibold'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 border border-transparent'
-            }`}
-            title="Side by side diff"
-          >
-            <Columns className="h-3 w-3" />
-            <span className="hidden sm:inline">Split</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setSideBySide(false)}
-            aria-pressed={!sideBySide}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-mono transition ${
-              !sideBySide
-                ? 'bg-white dark:bg-brand-500/20 text-brand-700 dark:text-brand-300 border border-slate-300 dark:border-brand-500/35 font-semibold'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 border border-transparent'
-            }`}
-            title="Inline diff"
-          >
-            <AlignJustify className="h-3 w-3" />
-            <span className="hidden sm:inline">Inline</span>
-          </button>
-        </div>
+        {(additions !== null || deletions !== null) && (
+          <div className="flex items-center gap-2 font-mono text-[11px] ml-2 tabular-nums flex-shrink-0">
+            {additions !== null && (
+              <span className="text-emerald-700 dark:text-emerald-400 inline-flex items-center gap-0.5">
+                <Plus className="h-3 w-3" />
+                {additions}
+              </span>
+            )}
+            {deletions !== null && (
+              <span className="text-rose-700 dark:text-rose-400 inline-flex items-center gap-0.5">
+                <Minus className="h-3 w-3" />
+                {deletions}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex-1 relative">
@@ -143,6 +89,7 @@ export default function MonacoDiff({ diffData, codeChange }) {
           theme={isDark ? 'vs-dark' : 'light'}
           options={{
             readOnly: true,
+            domReadOnly: true,
             minimap: { enabled: false },
             fontSize: 12,
             lineNumbers: 'on',
@@ -152,6 +99,8 @@ export default function MonacoDiff({ diffData, codeChange }) {
             wordWrap: 'on',
             renderWhitespace: 'selection',
             folding: true,
+            contextmenu: false,
+            selectionHighlight: false,
           }}
         />
       </div>

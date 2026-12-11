@@ -1,25 +1,24 @@
-name: CI Test & Quality Suite
+name: CI
 
 on:
   push:
-    branches: [main, master, dev, v2-development, "fix/**"]
+    branches: [main, v2-development]
   pull_request:
-    branches: [main, master, v2-development]
+    branches: [main, v2-development]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
+    name: Python + React quality checks
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        # Fixsembly targets Python 3.12 (see pyproject.toml).
-        python-version: ["3.12"]
-
-    # CI must be deterministic: never depend on a hosted LLM, Ollama, Docker,
-    # or the production Render database.
+    timeout-minutes: 45
     env:
       ENV: test
       ENVIRONMENT: test
@@ -32,46 +31,55 @@ jobs:
       PYTHONUNBUFFERED: "1"
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Check out source
+        uses: actions/checkout@v7
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v5
+      - name: Set up Python
+        uses: actions/setup-python@v7
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
           cache: pip
           cache-dependency-path: |
             requirements.txt
             requirements-dev.txt
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
-          python -m pip install -r requirements-dev.txt
+          python -m pip install -r requirements.txt -r requirements-dev.txt
 
-      - name: Check dependency integrity
+      - name: Check Python dependency consistency
         run: python -m pip check
 
-      - name: Compile Python sources
-        run: python -m compileall backend frontend_legacy
+      - name: Compile Python packages
+        run: python -m compileall -q backend frontend_legacy
 
-      - name: Run Ruff linter
+      - name: Lint Python
         run: python -m ruff check backend/ frontend_legacy/ tests/
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: "22"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+          package-manager-cache: false
 
-      - name: Test and build React Frontend
-        run: |
-          cd frontend
-          npm ci
-          npm test
-          npm run build
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
 
-      - name: Run complete Pytest suite
+      - name: Test frontend utilities
+        working-directory: frontend
+        run: npm test
+
+      - name: Build production frontend
+        working-directory: frontend
+        run: npm run build
+
+      - name: Audit production frontend dependencies
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Run backend test suite
         run: python -m pytest -q --cov=backend --cov-report=term-missing

@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   postgres:
     image: postgres:15-alpine
@@ -26,15 +24,17 @@ services:
     ports:
       - "8000:8000"
     environment:
-      - DATABASE_URL=postgresql+psycopg://fixsembly_user:fixsembly_password@postgres:5432/fixsembly_db
+      - DATABASE_URL=postgresql+psycopg2://fixsembly_user:fixsembly_password@postgres:5432/fixsembly_db
+      - ENV=development
       - LLM_PROVIDER=mock
       - EXECUTION_BACKEND=local
-      - CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://localhost:8501
+      - CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000
+      - WORKSPACE_BASE_DIR=/app/workspaces
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
-      - ./workspaces:/app/workspaces
+      - workspaces_data:/app/workspaces
 
   frontend:
     build:
@@ -43,9 +43,9 @@ services:
     container_name: fixsembly_frontend
     ports:
       - "3000:80"
-      - "5173:80"
     depends_on:
       - backend
 
 volumes:
   postgres_data:
+  workspaces_data:

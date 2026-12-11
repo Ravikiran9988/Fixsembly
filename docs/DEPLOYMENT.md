@@ -1,146 +1,144 @@
-# AegisCode Production Deployment Guide
+# Fixsembly Deployment Guide
 
-This guide details configuring and maintaining **AegisCode** in a production environment.
+This guide documents the deployment configuration currently present in this repository. It distinguishes a deployable API/UI stack from a safe, durable public repair service.
 
----
+## 1. Deployment architecture
 
-## Architecture Overview
+```text
+Browser
+  |
+  v
+React SPA (static hosting / Nginx)
+  |
+  v
+FastAPI API
+  |             \
+  v              v
+PostgreSQL       Hosted LLM API
+  |
+  v
+Project metadata, runs, iterations and events
 
+Repair execution:
+FastAPI -> isolated execution backend -> Pytest
+             (requires a separate,
+              hardened execution plane)
 ```
-User (Browser)
-     │
-     ▼
-Streamlit Frontend
-     │
-     ▼  HTTP / REST API
-FastAPI Backend
-     │
-     ├─────────────► PostgreSQL Database
-     ├─────────────► LangGraph State Machine Loop
-     │                   ├── Architect Agent
-     │                   ├── Coder Agent
-     │                   └── Reviewer Agent
-     └─────────────► Local / Docker execution sandbox
-```
 
----
+The React frontend is built with Vite. The API is served by Uvicorn. PostgreSQL is recommended for shared environments; SQLite is intended for local development and tests.
 
-## 1. Environment Configuration
+## 2. Current Render blueprint
 
-Copy `.env.example` for local development or configure the same variables in your deployment environment. Never commit API keys.
+The checked-in `render.yaml` provisions:
 
-### Essential Production Environment Variables
+- A Python web service for the FastAPI API.
+- A persistent disk mounted at `/app/workspaces`.
+- A managed PostgreSQL database.
+- A static React frontend built with `npm ci && npm run build`.
+- A Vite build-time `VITE_BACKEND_URL` reference to the backend service.
 
-| Variable | Recommended Value | Description |
+**Repair execution is deliberately disabled in this blueprint.** The API runs with `ENV=production` and `EXECUTION_BACKEND=local`. Production local execution is rejected, so repair-run creation returns HTTP 503 until a separately isolated execution service is integrated. The public UI/API and health endpoint can still be deployed, but do not describe this configuration as a hosted repair service.
+
+The Render web service does not provide a Docker daemon for the optional Docker runner. Do not change `EXECUTION_BACKEND` to `docker` unless the service has a reachable, hardened Docker execution plane and the sandbox image is available there.
+
+## 3. Required production configuration
+
+Use your hosting provider's secret manager or environment settings. Do not put live values in Git.
+
+| Variable | Purpose | Production guidance |
 |---|---|---|
-| `ENV` | `production` | Enables production validation |
-| `DEBUG` | `false` | Disables verbose debug behavior |
-| `DATABASE_URL` | PostgreSQL connection string | Persistent application database |
-| `LLM_PROVIDER` | `openai_compatible` | Hosted OpenAI-compatible provider |
-| `OPENAI_API_KEY` | deployment secret | Groq/API key; never commit it |
-| `OPENAI_BASE_URL` | provider base URL | Configurable; do not hardcode in frontend |
-| `OPENAI_MODEL` | `openai/gpt-oss-120b` | Default hosted model |
-| `ARCHITECT_MODEL` | `openai/gpt-oss-20b` | Faster planning model |
-| `CODER_MODEL` | `openai/gpt-oss-120b` | Strongest coding model |
-| `REVIEWER_MODEL` | `openai/gpt-oss-20b` | Faster audit model |
-| `CORS_ORIGINS` | actual frontend origin(s) | Allowed browser origins |
-| `BACKEND_URL` | actual FastAPI base URL | Frontend-to-backend connection setting |
-| `EXECUTION_BACKEND` | `local` or `docker` | Sandbox backend choice |
+| `ENV` | Environment mode | Set to `production` |
+| `DEBUG` | Debug behavior | Keep `false` |
+| `DATABASE_URL` | SQLAlchemy connection | Use managed PostgreSQL and persistent backups |
+| `SECRET_KEY` | JWT signing secret | Unique random value, at least 32 characters |
+| `LLM_PROVIDER` | Model adapter | Use `openai_compatible` or `groq` for hosted provider access |
+| `OPENAI_API_KEY` | Provider credential | Store as a secret; never commit |
+| `OPENAI_BASE_URL` | Provider endpoint | Set the provider's HTTPS API base URL |
+| `OPENAI_MODEL` | Default model | Use a provider-supported model identifier |
+| `CORS_ORIGINS` | Browser origin allowlist | Exact frontend origins, comma-separated |
+| `WORKSPACE_BASE_DIR` | Workspace storage | Use a persistent, access-controlled volume |
+| `EXECUTION_BACKEND` | Pytest execution engine | Keep `local` to fail closed until a secure worker is integrated |
+| `VITE_BACKEND_URL` | Frontend API endpoint | Set at frontend build time to the public API origin |
 
-For Northflank, set these values in the service Environment/Secrets configuration. The repository intentionally does not contain a production backend URL.
-
-### Recommended Groq role split
-
-AegisCode supports per-agent model overrides. Using GPT-OSS 20B for Architect/Reviewer and GPT-OSS 120B for Coder reduces latency and avoids spending the entire daily token budget on every agent role while preserving the strongest model for code generation.
-
----
-
-## 2. Local Testing
-
-Run the backend and frontend locally with the environment configured from `.env.example`.
+Generate a signing secret locally with:
 
 ```bash
-uvicorn backend.main:app --reload --port 8000
-streamlit run frontend/app.py
+python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
-Set:
+Use a PostgreSQL URL compatible with the installed `psycopg2-binary` driver, for example `postgresql+psycopg2://user:password@host:5432/database`. The exact URL may be supplied by your hosting provider; verify its scheme before deploying.
+
+For a reference template, see [`.env.production.example`](../.env.production.example).
+
+## 4. Frontend configuration
+
+The frontend reads `VITE_BACKEND_URL` at build time. Set it in the static hosting provider before the build:
 
 ```text
-BACKEND_URL=http://localhost:8000
+VITE_BACKEND_URL=https://your-api.example.com
 ```
 
----
+Set the backend's `CORS_ORIGINS` to the exact browser origin serving the SPA. Do not rely on wildcard origin strings for credentialed CORS. Preview deployments should use a narrowly scoped allowlist or a separately reviewed preview policy.
 
-## 3. Northflank Deployment
+## 5. Database and workspace operations
 
-AegisCode is deployment-platform agnostic and uses environment variables for all service endpoints.
+- Use managed PostgreSQL for shared deployments.
+- Enable automated backups and periodically test restoration.
+- Keep the workspace directory on persistent storage when run history/workspaces must survive redeploys.
+- Restrict filesystem permissions on workspace storage.
+- Configure workspace TTL and cleanup intervals to match retention requirements.
+- Do not treat workspace files as durable backups; retain the source ZIP and application database according to your own retention policy.
 
-### Backend service
+## 6. Execution isolation requirements
 
-Configure:
+The local backend executes Python in a subprocess on the API host. It is for trusted local development only and is blocked in production.
 
-- `DATABASE_URL` — persistent PostgreSQL database
-- `OPENAI_API_KEY` — secret
-- `OPENAI_BASE_URL`
-- `OPENAI_MODEL`
-- `ARCHITECT_MODEL`
-- `CODER_MODEL`
-- `REVIEWER_MODEL`
-- `CORS_ORIGINS`
-- `EXECUTION_BACKEND`
-- `WORKSPACE_BASE_DIR`
+The optional Docker backend requires a Docker daemon reachable from the API/worker process. Its execution container disables network access, uses a read-only root filesystem and read-only project mount, runs as a non-root user, and applies CPU, memory, and time limits. The provided `Dockerfile.sandbox` contains Python and Pytest only; project dependencies are not automatically installed from uploaded archives.
 
-The backend stores uploaded project archives persistently and can re-hydrate local workspaces after container restarts.
+Before enabling public repair execution:
 
-### Frontend service
+1. Move execution to a dedicated worker or isolated execution service, separate from the API and database.
+2. Use per-job isolation, resource limits, network denial by default, and explicit filesystem mounts.
+3. Add an authenticated, authorization-checked API-to-worker contract.
+4. Ensure untrusted dependency installation cannot reach internal networks or host credentials.
+5. Add job cancellation, timeout enforcement, cleanup, and audit logging.
+6. Replace in-process background tasks with a durable queue and worker model.
+7. Test tenant isolation and malicious-archive cases against the deployed execution environment.
 
-Configure only the backend connection through:
+The current repository does not yet provide a durable queue/worker integration. FastAPI in-process background tasks may be interrupted by restarts and are not a delivery guarantee.
 
-```text
-BACKEND_URL=<your actual FastAPI service URL>
-```
+## 7. Container and local development options
 
-Do not place the backend URL in application source code.
-
----
-
-## 4. Repair Execution Flow
-
-The repair lifecycle is:
-
-```text
-Upload ZIP
-   ↓
-Persistent project archive + local workspace
-   ↓
-Create Run + baseline pytest
-   ↓
-Start background LangGraph repair
-   ↓
-Architect → Coder → targeted/full pytest → Reviewer
-   ↓
-Verified patch or bounded retry/termination
-```
-
-The frontend gives the run-creation request enough time for the bounded baseline pytest operation and reports transport errors instead of silently converting them to a generic connection failure.
-
----
-
-## 5. Sandbox Security Model
-
-Uploaded Python code is executed through the configured execution backend. The workspace manager enforces path containment and archive validation, while the repair policy prevents agents from modifying protected test/system files.
-
-For production workloads that require stronger tenant isolation, use the Docker execution backend or an equivalent isolated execution service.
-
----
-
-## 6. Verification & Monitoring
-
-Check health status with the configured backend URL:
+For local development:
 
 ```bash
-curl "$BACKEND_URL/health"
+docker compose up --build
 ```
 
-Expected response includes database and LLM availability information.
+The backend container is built from `Dockerfile`; the React SPA uses `Dockerfile.frontend`; the optional Pytest image is built separately:
+
+```bash
+docker build -f Dockerfile.sandbox -t fixsembly-pytest-sandbox:latest .
+```
+
+The Docker sandbox image must be available to the machine that runs the Docker execution backend. Build and test custom images in a controlled pipeline; do not install arbitrary uploaded packages into a shared production image at request time.
+
+## 8. Health checks and operations
+
+- Liveness/readiness endpoint: `GET /health`
+- OpenAPI documentation: `/docs` (disable or protect it if your deployment policy requires)
+- API logs: send structured application logs to the hosting provider's log aggregation.
+- Monitor database availability, model-provider errors/rate limits, request latency, worker queue depth, disk usage, and execution timeouts.
+- Never log bearer tokens, passwords, provider keys, or uploaded source contents by default.
+
+## 9. Pre-launch checklist
+
+- [ ] Production database provisioned, backups enabled, and restoration tested.
+- [ ] Unique `SECRET_KEY` configured in secret storage.
+- [ ] Hosted LLM provider credentials configured and validated.
+- [ ] Exact CORS origins configured.
+- [ ] Persistent workspace storage and retention policy configured.
+- [ ] Production API does not use local subprocess execution.
+- [ ] Isolated worker, durable queue, cancellation, and resource quotas implemented before enabling public repairs.
+- [ ] Monitoring, alerting, incident handling, and backup recovery tested.
+- [ ] Security review and end-to-end tests completed against the deployed configuration.
