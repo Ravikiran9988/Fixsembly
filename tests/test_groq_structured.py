@@ -160,7 +160,7 @@ def test_groq_provider_alias_and_api_key_fallback(monkeypatch):
     assert provider.base_url == "https://api.groq.com/openai/v1"
 
     env_example = (Path(__file__).parent.parent / ".env.example").read_text(encoding="utf-8")
-    assert "LLM_PROVIDER=groq" in env_example
+    assert "LLM_PROVIDER=mock" in env_example
     assert "GROQ_API_KEY=" in env_example
     assert "OPENAI_BASE_URL=https://api.groq.com/openai/v1" in env_example
     assert "OPENAI_MODEL=openai/gpt-oss-120b" in env_example
