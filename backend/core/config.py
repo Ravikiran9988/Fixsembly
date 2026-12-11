@@ -157,17 +157,13 @@ class Settings(BaseSettings):
         return lowered.startswith("your_") or "placeholder" in lowered
 
     def effective_openai_api_key(self) -> str:
-        """Resolve a real API key across OPENAI_API_KEY and GROQ_API_KEY."""
-        prefer_groq = self.llm_provider.strip().lower() == "groq"
-        candidates = (
-            (self.groq_api_key, self.openai_api_key)
-            if prefer_groq
-            else (self.openai_api_key, self.groq_api_key)
-        )
-        for key in candidates:
-            if key and not self.is_placeholder_api_key(key):
-                return key.strip()
-        return (self.groq_api_key or self.openai_api_key).strip()
+        """Resolve a real API key across GROQ_API_KEY and OPENAI_API_KEY."""
+        if self.llm_provider.strip().lower() == "groq":
+            for key in (self.groq_api_key, self.openai_api_key):
+                if key and not self.is_placeholder_api_key(key):
+                    return key.strip()
+            return (self.groq_api_key or self.openai_api_key).strip()
+        return self.openai_api_key.strip()
 
     def validate_production_llm_config(self) -> None:
         """Validate production hosted-provider configuration without pinning a model."""
@@ -185,7 +181,11 @@ class Settings(BaseSettings):
         if not self.openai_model.strip():
             errors.append("OPENAI_MODEL must not be empty")
 
-        effective_key = self.effective_openai_api_key()
+        effective_key = (
+            self.effective_openai_api_key()
+            if provider_clean == "groq"
+            else self.openai_api_key
+        )
         if self.is_placeholder_api_key(effective_key):
             errors.append(
                 "OPENAI_API_KEY is missing or invalid placeholder. "
