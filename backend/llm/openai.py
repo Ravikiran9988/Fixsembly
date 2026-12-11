@@ -200,10 +200,12 @@ class OpenAICompatibleLLMProvider(BaseLLMProvider):
             payload["response_format"] = response_format
 
         try:
+            self.last_usage = {}
             resp = self._call_with_retry(url, headers, payload)
             resp.raise_for_status()
             data = resp.json()
-            self.last_usage = data.get("usage", {})
+            raw_usage = data.get("usage", {})
+            self.last_usage = raw_usage if isinstance(raw_usage, dict) else {}
             return data["choices"][0]["message"]["content"]
 
         except RateLimitError:

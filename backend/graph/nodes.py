@@ -28,7 +28,12 @@ from backend.execution import get_execution_backend
 from backend.execution.workspace import WorkspaceManager
 from backend.graph.loop_detector import compute_failure_fingerprint, is_repeated_failure
 from backend.graph.state import RepairState
-from backend.llm.base import BaseLLMProvider, QuotaExhaustedError
+from backend.llm.base import (
+    BaseLLMProvider,
+    QuotaExhaustedError,
+    read_provider_usage,
+    reset_provider_usage,
+)
 from backend.tools.filesystem import get_project_structure
 from backend.tools.git_tools import GitDiff, get_git_diff
 from backend.tools.pytest_runner import TestResult, run_targeted_pytest
@@ -170,6 +175,7 @@ def initial_test_node(
             tests_failed=0,
             approved=True,
             duration_seconds=res.duration,
+            stage_timings={"initial_test": init_dur},
         )
         if db and run_id:
             try:
@@ -191,6 +197,7 @@ def initial_test_node(
             tests_passed=res.passed,
             tests_failed=res.failed,
             duration_seconds=res.duration,
+            stage_timings={"initial_test": init_dur},
         )
 
     return updates
@@ -244,6 +251,7 @@ def architect_node(
         prev_summary = f"File: {prev_cc.get('file_path')}, Change: {prev_cc.get('change_type')}, Explanation: {prev_cc.get('explanation')}"
 
     try:
+        reset_provider_usage(llm_provider)
         plan: ArchitecturePlan = agent.analyze(
             workspace=wm,
             test_result=test_res,
@@ -268,25 +276,22 @@ def architect_node(
         }
 
     arch_dur = time.monotonic() - start_t
+    arch_usage = read_provider_usage(llm_provider)
 
-    _emit_event(
-        db,
-        run_id,
-        iteration,
-        "architect",
-        "ARCHITECT_COMPLETED",
-        {
-            "node": "architect",
-            "agent": "Architect Agent",
-            "phase": "Root Cause Analysis",
-            "summary": plan.summary,
-            "relevant_files": plan.relevant_files,
-            "duration": round(arch_dur, 2),
-            "description": (
-                f"Iteration {iteration}: Root cause plan formulated in {arch_dur:.2f}s — {plan.summary}"
-            ),
-        },
-    )
+    arch_payload = {
+        "node": "architect",
+        "agent": "Architect Agent",
+        "phase": "Root Cause Analysis",
+        "summary": plan.summary,
+        "relevant_files": plan.relevant_files,
+        "duration": round(arch_dur, 2),
+        "description": (
+            f"Iteration {iteration}: Root cause plan formulated in {arch_dur:.2f}s — {plan.summary}"
+        ),
+    }
+    if arch_usage:
+        arch_payload["token_usage"] = arch_usage
+    _emit_event(db, run_id, iteration, "architect", "ARCHITECT_COMPLETED", arch_payload)
     logger.info(
         "[ARCHITECT COMPLETE] run_id=%s iteration=%d summary=%r relevant_files=%s duration=%.2fs",
         run_id, iteration, plan.summary, plan.relevant_files, arch_dur,
@@ -298,6 +303,8 @@ def architect_node(
         run_id=run_id,
         iteration_number=iteration,
         architecture_plan=plan_dict,
+        stage_timings={"architect": arch_dur},
+        token_usage={"architect": arch_usage} if arch_usage else None,
     )
 
     updates = {"architecture_plan": plan_dict}
@@ -362,6 +369,7 @@ def coder_node(
     patch_retries = state.get("patch_retry_count", 0)
 
     try:
+        reset_provider_usage(llm_provider)
         change: CodeChange = agent.generate_and_apply_fix(
             workspace=wm,
             plan=plan,
@@ -483,30 +491,27 @@ def coder_node(
         return updates
 
     coder_dur = time.monotonic() - start_t
+    coder_usage = read_provider_usage(agent) or read_provider_usage(llm_provider)
     diff_res = get_git_diff(wm)
 
-    _emit_event(
-        db,
-        run_id,
-        iteration,
-        "coder",
-        "CODER_COMPLETED",
-        {
-            "node": "coder",
-            "agent": "Coder Agent",
-            "phase": "Code Repair & Patch",
-            "file_path": change.file_path,
-            "change_type": change.change_type,
-            "explanation": change.explanation,
-            "patch_status": "succeeded",
-            "files_modified": diff_res.changed_files,
-            "duration": round(coder_dur, 2),
-            "description": (
-                f"Iteration {iteration}: Applied patch to `{change.file_path}` "
-                f"({change.change_type}) in {coder_dur:.2f}s — {change.explanation}"
-            ),
-        },
-    )
+    coder_payload = {
+        "node": "coder",
+        "agent": "Coder Agent",
+        "phase": "Code Repair & Patch",
+        "file_path": change.file_path,
+        "change_type": change.change_type,
+        "explanation": change.explanation,
+        "patch_status": "succeeded",
+        "files_modified": diff_res.changed_files,
+        "duration": round(coder_dur, 2),
+        "description": (
+            f"Iteration {iteration}: Applied patch to `{change.file_path}` "
+            f"({change.change_type}) in {coder_dur:.2f}s — {change.explanation}"
+        ),
+    }
+    if coder_usage:
+        coder_payload["token_usage"] = coder_usage
+    _emit_event(db, run_id, iteration, "coder", "CODER_COMPLETED", coder_payload)
     logger.info(
         "[CODER COMPLETE] run_id=%s iteration=%d file=%s type=%s changed_files=%s duration=%.2fs",
         run_id, iteration, change.file_path, change.change_type, diff_res.changed_files, coder_dur,
@@ -522,6 +527,8 @@ def coder_node(
         run_id=run_id,
         iteration_number=iteration,
         code_changes=[change_dict],
+        stage_timings={"coder": coder_dur},
+        token_usage={"coder": coder_usage} if coder_usage else None,
     )
 
     updates = {
@@ -639,6 +646,7 @@ def test_node(
         tests_passed=res.passed,
         tests_failed=res.failed,
         duration_seconds=res.duration,
+        stage_timings={"pytest": pytest_dur},
     )
 
     curr_fp = compute_failure_fingerprint(res)
@@ -757,6 +765,7 @@ def reviewer_node(
 
     cached_diff = GitDiff(**state["git_diff"]) if state.get("git_diff") else None
     try:
+        reset_provider_usage(llm_provider)
         review: ReviewResult = agent.review(
             workspace=wm,
             coder_explanation=code_change.explanation if code_change else "",
@@ -782,6 +791,7 @@ def reviewer_node(
         }
 
     rev_dur = time.monotonic() - start_t
+    rev_usage = read_provider_usage(llm_provider)
 
 
     review_dict = review.model_dump()
@@ -791,29 +801,27 @@ def reviewer_node(
         iteration_number=iteration,
         review_result=review_dict,
         approved=review.approved,
+        stage_timings={"reviewer": rev_dur},
+        token_usage={"reviewer": rev_usage} if rev_usage else None,
     )
 
     appr_str = "approved ✓" if review.approved else "rejected ✗"
-    _emit_event(
-        db,
-        run_id,
-        iteration,
-        "reviewer",
-        "REVIEWER_COMPLETED",
-        {
-            "node": "reviewer",
-            "agent": "Reviewer Agent",
-            "phase": "Reviewer Gate",
-            "description": (
-                f"Iteration {iteration}: Reviewer {appr_str} "
-                f"patch in {rev_dur:.2f}s (Regression Risk: {review.regression_risk.upper()})."
-            ),
-            "approved": review.approved,
-            "root_cause_fixed": review.root_cause_fixed,
-            "regression_risk": review.regression_risk,
-            "duration": round(rev_dur, 2),
-        },
-    )
+    rev_payload = {
+        "node": "reviewer",
+        "agent": "Reviewer Agent",
+        "phase": "Reviewer Gate",
+        "description": (
+            f"Iteration {iteration}: Reviewer {appr_str} "
+            f"patch in {rev_dur:.2f}s (Regression Risk: {review.regression_risk.upper()})."
+        ),
+        "approved": review.approved,
+        "root_cause_fixed": review.root_cause_fixed,
+        "regression_risk": review.regression_risk,
+        "duration": round(rev_dur, 2),
+    }
+    if rev_usage:
+        rev_payload["token_usage"] = rev_usage
+    _emit_event(db, run_id, iteration, "reviewer", "REVIEWER_COMPLETED", rev_payload)
     logger.info(
         "[REVIEWER COMPLETE] run_id=%s iteration=%d approved=%s risk=%s duration=%.2fs",
         run_id, iteration, review.approved, review.regression_risk, rev_dur,

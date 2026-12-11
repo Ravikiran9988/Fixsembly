@@ -167,6 +167,9 @@ export function buildIterationInspectorModel({
       ? `Reviewer Audit Gate skipped for Iteration ${inspectedIterationNumber} because Pytest recorded ${targetFailed} failure${targetFailed === 1 ? '' : 's'}.`
       : null;
 
+  const stageTimings = targetIterObj?.stage_timings || null;
+  const tokenUsage = targetIterObj?.token_usage || null;
+
   return {
     iterationTabs,
     isPinned,
@@ -179,7 +182,29 @@ export function buildIterationInspectorModel({
     testStdout,
     reviewResult,
     reviewStatusNote,
+    stageTimings,
+    tokenUsage,
   };
+}
+
+export function formatTokenCount(tokens) {
+  if (typeof tokens !== 'number' || Number.isNaN(tokens) || tokens <= 0) {
+    return null;
+  }
+  if (tokens >= 1000) {
+    return `${(tokens / 1000).toFixed(1)}k tok`;
+  }
+  return `${Math.round(tokens)} tok`;
+}
+
+export function formatStageDuration(seconds) {
+  if (typeof seconds !== 'number' || Number.isNaN(seconds) || seconds < 0) {
+    return null;
+  }
+  if (seconds < 0.01) {
+    return '<0.01s';
+  }
+  return `${seconds.toFixed(2)}s`;
 }
 
 export function filterTimelineEvents(timeline = [], inspectedIterationNumber = 1, onlySelected = false) {

@@ -146,6 +146,8 @@ class IterationSchema(BaseModel):
     tests_failed: int | None = None
     approved: bool | None = None
     duration_seconds: float | None = None
+    stage_timings: dict | None = None
+    token_usage: dict | None = None
     test_results: dict | None = None
     architecture_plan: dict | None = None
     code_changes: list | dict | None = None
@@ -170,6 +172,7 @@ class RunResultsResponse(BaseModel):
     total_iterations: int | None = None
     duration: float | None = None
     termination_reason: str | None = None
+    token_usage: dict | None = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -228,6 +231,39 @@ def _check_run_access(run: Run, current_user: User | None) -> None:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to access this repair run",
             )
+
+
+def _aggregate_run_token_usage(iterations: list[Iteration]) -> dict[str, int] | None:
+    """Sum token usage across all recorded iterations for a run."""
+    prompt_t = 0
+    completion_t = 0
+    total_t = 0
+    found = False
+    for it in iterations:
+        tu = it.token_usage
+        if not isinstance(tu, dict) or not tu:
+            continue
+        tot = tu.get("total")
+        if isinstance(tot, dict):
+            found = True
+            prompt_t += int(tot.get("prompt_tokens", 0) or 0)
+            completion_t += int(tot.get("completion_tokens", 0) or 0)
+            total_t += int(tot.get("total_tokens", 0) or 0)
+        else:
+            for k, v in tu.items():
+                if k == "total" or not isinstance(v, dict):
+                    continue
+                found = True
+                prompt_t += int(v.get("prompt_tokens", 0) or 0)
+                completion_t += int(v.get("completion_tokens", 0) or 0)
+                total_t += int(v.get("total_tokens", 0) or 0)
+    if not found:
+        return None
+    return {
+        "prompt_tokens": prompt_t,
+        "completion_tokens": completion_t,
+        "total_tokens": total_t or (prompt_t + completion_t),
+    }
 
 
 def _emit_event(
@@ -328,6 +364,7 @@ def create_run(
         tests_failed=result.failed,
         approved=True if result.success else None,
         duration_seconds=result.duration,
+        stage_timings={"initial_test": result.duration},
     )
 
     _emit_event(
@@ -644,6 +681,26 @@ def get_run_status(
         return "pending"
 
 
+    cur_iter_obj = next(
+        (it for it in iterations if it.iteration_number == cur_iter_num),
+        latest_it,
+    )
+    iter_timings = dict((cur_iter_obj.stage_timings or {}) if cur_iter_obj else {})
+    if "initial_test" not in iter_timings and iterations and isinstance(iterations[0].stage_timings, dict):
+        if "initial_test" in iterations[0].stage_timings:
+            iter_timings["initial_test"] = iterations[0].stage_timings["initial_test"]
+    iter_tokens = dict((cur_iter_obj.token_usage or {}) if cur_iter_obj else {})
+
+    for ev in events:
+        if ev.iteration_number in (cur_iter_num, 0) and isinstance(ev.payload, dict):
+            ev_node = ev.payload.get("node")
+            if ev_node and ev.event_type.endswith("_COMPLETED"):
+                stage_key = "pytest" if ev_node == "test" else ev_node
+                if stage_key not in iter_timings and isinstance(ev.payload.get("duration"), (int, float)):
+                    iter_timings[stage_key] = round(float(ev.payload["duration"]), 3)
+                if stage_key not in iter_tokens and isinstance(ev.payload.get("token_usage"), dict):
+                    iter_tokens[stage_key] = ev.payload["token_usage"]
+
     pipeline_nodes = [
         {
             "node": "initial_test",
@@ -652,6 +709,7 @@ def get_run_status(
             "status": _get_node_status(
                 "initial_test", "INITIAL_TEST_STARTED", "INITIAL_TEST_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("initial_test"),
         },
         {
             "node": "architect",
@@ -660,6 +718,8 @@ def get_run_status(
             "status": _get_node_status(
                 "architect", "ARCHITECT_STARTED", "ARCHITECT_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("architect"),
+            "token_usage": iter_tokens.get("architect"),
         },
         {
             "node": "coder",
@@ -668,6 +728,8 @@ def get_run_status(
             "status": _get_node_status(
                 "coder", "CODER_STARTED", "CODER_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("coder"),
+            "token_usage": iter_tokens.get("coder"),
         },
         {
             "node": "test",
@@ -676,6 +738,7 @@ def get_run_status(
             "status": _get_node_status(
                 "test", "TEST_STARTED", "TEST_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("pytest") if iter_timings.get("pytest") is not None else iter_timings.get("test"),
         },
         {
             "node": "reviewer",
@@ -684,6 +747,8 @@ def get_run_status(
             "status": _get_node_status(
                 "reviewer", "REVIEWER_STARTED", "REVIEWER_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("reviewer"),
+            "token_usage": iter_tokens.get("reviewer"),
         },
     ]
 
@@ -713,6 +778,8 @@ def get_run_status(
             "tests_failed": t_fail,
             "approved": it_appr,
             "duration_seconds": it.duration_seconds,
+            "stage_timings": it.stage_timings,
+            "token_usage": it.token_usage,
         })
 
     # Test execution stats from latest available iteration
@@ -775,6 +842,8 @@ def get_run_status(
             "event_type": ev.event_type,
             "message": msg,
             "iteration": ev.iteration_number,
+            "duration_seconds": ev_pl.get("duration"),
+            "token_usage": ev_pl.get("token_usage"),
         })
 
     p_name = run.project.name if run.project else "Python Project"
@@ -818,6 +887,7 @@ def get_run_status(
         "review_approved": review_approved,
         "final_summary": run.final_summary,
         "custom_instructions": run.custom_instructions,
+        "token_usage": _aggregate_run_token_usage(iterations),
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "elapsed_seconds": elapsed_sec,
@@ -1113,6 +1183,8 @@ def get_run_results(
                 tests_failed=it.tests_failed,
                 approved=it.approved,
                 duration_seconds=it.duration_seconds,
+                stage_timings=it.stage_timings,
+                token_usage=it.token_usage,
                 test_results=it.test_results,
                 architecture_plan=it.architecture_plan,
                 code_changes=it.code_changes,
@@ -1179,6 +1251,7 @@ def get_run_results(
         total_iterations=len(iterations),
         duration=dur,
         termination_reason=term_reason,
+        token_usage=_aggregate_run_token_usage(list(iter_map.values())),
     )
 
 

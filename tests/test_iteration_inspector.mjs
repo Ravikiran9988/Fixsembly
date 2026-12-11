@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   buildIterationInspectorModel,
   filterTimelineEvents,
+  formatTokenCount,
 } from '../frontend/src/utils/iterationInspector.js';
 
 const multiIterations = [
@@ -150,4 +151,40 @@ test('filterTimelineEvents filters by selected iteration including baseline iter
 
   const allEvents = filterTimelineEvents(timeline, 2, false);
   assert.equal(allEvents.length, 3);
+});
+
+test('buildIterationInspectorModel exposes per-iteration stageTimings, tokenUsage, and formatTokenCount', () => {
+  const timedIterations = [
+    {
+      ...multiIterations[0],
+      stage_timings: { initial_test: 0.35, architect: 1.1, coder: 1.4, pytest: 0.45 },
+      token_usage: {
+        architect: { prompt_tokens: 400, completion_tokens: 80, total_tokens: 480 },
+        coder: { prompt_tokens: 550, completion_tokens: 120, total_tokens: 670 },
+        total: { prompt_tokens: 950, completion_tokens: 200, total_tokens: 1150 },
+      },
+    },
+    {
+      ...multiIterations[1],
+      stage_timings: { coder: 0.8, pytest: 0.3, reviewer: 0.6 },
+      token_usage: {
+        coder: { prompt_tokens: 300, completion_tokens: 90, total_tokens: 390 },
+        reviewer: { prompt_tokens: 250, completion_tokens: 50, total_tokens: 300 },
+        total: { prompt_tokens: 550, completion_tokens: 140, total_tokens: 690 },
+      },
+    },
+  ];
+
+  const iter1 = buildIterationInspectorModel({
+    resultIterations: timedIterations,
+    statusData: { status: 'passed', current_iteration: 2 },
+    testResults: { iterations: timedIterations },
+    selectedIteration: 1,
+  });
+
+  assert.equal(iter1.stageTimings.architect, 1.1);
+  assert.equal(iter1.tokenUsage.total.total_tokens, 1150);
+  assert.equal(formatTokenCount(480), '480 tok');
+  assert.equal(formatTokenCount(1640), '1.6k tok');
+  assert.equal(formatTokenCount(null), null);
 });

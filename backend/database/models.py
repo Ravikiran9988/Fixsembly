@@ -139,6 +139,8 @@ class Iteration(Base):
     approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
     quality_score: Mapped[float | None] = mapped_column(Float, nullable=True)
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
+    stage_timings: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    token_usage: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
     run: Mapped[Run] = relationship("Run", back_populates="iterations")
 

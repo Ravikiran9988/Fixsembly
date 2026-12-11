@@ -25,7 +25,7 @@ from backend.core.config import settings
 from backend.core.logging import get_logger
 from backend.database.models import Event
 from backend.execution.workspace import WorkspaceManager
-from backend.llm.base import BaseLLMProvider
+from backend.llm.base import BaseLLMProvider, merge_usage, read_provider_usage, reset_provider_usage
 from backend.tools.filesystem import _clean_patch, apply_patch, read_file, write_file
 from backend.tools.git_tools import get_git_diff
 from backend.tools.pytest_runner import TestResult
@@ -48,6 +48,7 @@ class CoderAgent:
 
     def __init__(self, llm_provider: BaseLLMProvider) -> None:
         self.llm = llm_provider
+        self.last_usage: dict[str, int] = {}
 
     def generate_and_apply_fix(
         self,
@@ -84,15 +85,21 @@ class CoderAgent:
         )
 
         prompt = TASK_PROMPT_TEMPLATE.format(context=context)
+        self.last_usage = {}
+        stage_usage: dict[str, int] | None = None
 
         try:
+            reset_provider_usage(self.llm)
             change: CodeChange = self.llm.generate_structured(
                 schema=CodeChange,
                 prompt=prompt,
                 system_prompt=SYSTEM_PROMPT,
                 max_tokens=settings.coder_max_tokens,
             )
+            stage_usage = merge_usage(stage_usage, read_provider_usage(self.llm))
         except Exception as exc:
+            stage_usage = merge_usage(stage_usage, read_provider_usage(self.llm))
+            self.last_usage = stage_usage or {}
             _emit_agent_event(db, run_id, "coder", "LLM_ERROR", {"error": str(exc)})
             logger.error("CoderAgent LLM error: %s", exc)
             raise
@@ -186,11 +193,13 @@ Produce only the CodeChange object required by the schema.
                         recovery_prompt, custom_instructions, settings.max_file_context_size
                     )
                     try:
+                        reset_provider_usage(self.llm)
                         recovered = self.llm.generate_structured(
                             schema=CodeChange,
                             prompt=recovery_prompt,
                             system_prompt=SYSTEM_PROMPT,
                         )
+                        stage_usage = merge_usage(stage_usage, read_provider_usage(self.llm))
                         if (
                             recovered.file_path == change.file_path
                             and recovered.change_type == "write"
@@ -281,11 +290,13 @@ Return only the required CodeChange JSON.
                 noop_recovery_prompt, custom_instructions, settings.max_file_context_size
             )
             try:
+                reset_provider_usage(self.llm)
                 recovered = self.llm.generate_structured(
                     schema=CodeChange,
                     prompt=noop_recovery_prompt,
                     system_prompt=SYSTEM_PROMPT,
                 )
+                stage_usage = merge_usage(stage_usage, read_provider_usage(self.llm))
                 if (
                     recovered.file_path == change.file_path
                     and recovered.change_type == "write"
@@ -312,6 +323,15 @@ Return only the required CodeChange JSON.
             raise PatchApplicationError(
                 f"No changes were detected in workspace for {change.file_path} after applying modification"
             )
+
+        self.last_usage = stage_usage or {}
+        if stage_usage:
+            try:
+                current = object.__getattribute__(self.llm, "__dict__").get("last_usage")
+                if isinstance(current, dict):
+                    self.llm.last_usage = dict(stage_usage)
+            except Exception:
+                pass
 
         logger.info(
             "[PATCH COMPLETE] run_id=%s file=%s type=%s changed_files=%s",

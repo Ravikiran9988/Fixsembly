@@ -21,7 +21,12 @@ import { getRunStatus, getRunResults, cancelRun } from '../api/runs';
 import { useRunStream } from '../api/sse';
 import { useToast } from '../context/ToastContext';
 import { isTerminalStatus, triggerRunDownload } from '../utils/runStatus';
-import { buildIterationInspectorModel, filterTimelineEvents } from '../utils/iterationInspector';
+import {
+  buildIterationInspectorModel,
+  filterTimelineEvents,
+  formatStageDuration,
+  formatTokenCount,
+} from '../utils/iterationInspector';
 
 export default function RepairStudio() {
   const { runId } = useParams();
@@ -140,6 +145,8 @@ export default function RepairStudio() {
     testStdout,
     reviewResult,
     reviewStatusNote,
+    stageTimings,
+    tokenUsage,
   } = buildIterationInspectorModel({
     resultIterations,
     statusData,
@@ -430,6 +437,41 @@ export default function RepairStudio() {
               </button>
             )}
           </div>
+
+          {(stageTimings || tokenUsage) && (
+            <div className="w-full pt-2.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
+              <div className="flex flex-wrap items-center gap-2">
+                {[
+                  ['Baseline', 'initial_test'],
+                  ['Architect', 'architect'],
+                  ['Coder', 'coder'],
+                  ['Pytest', 'pytest'],
+                  ['Reviewer', 'reviewer'],
+                ].map(([label, key]) => {
+                  const durLabel = formatStageDuration(stageTimings?.[key]);
+                  const tokLabel = formatTokenCount(tokenUsage?.[key]?.total_tokens);
+                  if (!durLabel && !tokLabel) return null;
+                  return (
+                    <span
+                      key={key}
+                      className="px-2 py-0.5 rounded bg-slate-50 dark:bg-[#090d16] border border-slate-200 dark:border-slate-800"
+                    >
+                      {label}: {durLabel || '—'}
+                      {tokLabel ? ` · ${tokLabel}` : ''}
+                    </span>
+                  );
+                })}
+              </div>
+              {formatTokenCount(tokenUsage?.total?.total_tokens) && (
+                <span
+                  title={`Prompt: ${tokenUsage.total.prompt_tokens} · Completion: ${tokenUsage.total.completion_tokens}`}
+                  className="text-slate-700 dark:text-slate-300 font-semibold"
+                >
+                  Iter {String(inspectedIterationNumber).padStart(2, '0')} Total: {formatTokenCount(tokenUsage.total.total_tokens)}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -565,6 +607,16 @@ export default function RepairStudio() {
                     <span className="text-slate-800 dark:text-slate-200 font-sans text-xs flex-1">
                       {ev.message || ev.description || ev.event_type}
                     </span>
+                    {(formatStageDuration(ev.duration_seconds) || formatTokenCount(ev.token_usage?.total_tokens)) && (
+                      <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 tabular-nums whitespace-nowrap">
+                        {[
+                          formatStageDuration(ev.duration_seconds),
+                          formatTokenCount(ev.token_usage?.total_tokens),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </span>
+                    )}
                   </div>
                 ))
               )}

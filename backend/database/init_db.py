@@ -47,6 +47,13 @@ def init_db() -> None:
             _add_column_if_missing(
                 conn, "runs", "custom_instructions", "ALTER TABLE runs ADD COLUMN custom_instructions TEXT", inspector
             )
+        if "iterations" in tables:
+            _add_column_if_missing(
+                conn, "iterations", "stage_timings", "ALTER TABLE iterations ADD COLUMN stage_timings JSON", inspector
+            )
+            _add_column_if_missing(
+                conn, "iterations", "token_usage", "ALTER TABLE iterations ADD COLUMN token_usage JSON", inspector
+            )
         if "users" in tables:
             for column, ddl in (
                 ("name", "ALTER TABLE users ADD COLUMN name VARCHAR(255) DEFAULT ''"),
