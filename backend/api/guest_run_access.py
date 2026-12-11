@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend.database.guest import Guest
 from backend.database.models import Project, Run
+from backend.core.config import settings
 from backend.database.session import SessionLocal
 
 
@@ -46,13 +47,18 @@ class GuestRunAccessMiddleware:
 
         guest_session_id = headers.get("x-guest-session-id")
         guest_name = headers.get("x-guest-name") or "Guest User"
+        legacy_local_guest = not guest_session_id and not settings.is_production
         if not guest_session_id:
-            await JSONResponse(
-                {"detail": "A guest session ID is required."},
-                status_code=401,
-                headers={"WWW-Authenticate": "Bearer"},
-            )(scope, receive, send)
-            return
+            if settings.is_production:
+                await JSONResponse(
+                    {"detail": "A guest session ID is required."},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )(scope, receive, send)
+                return
+            # Preserve the historical shared guest only for local development
+            # and test runs. Production always requires an explicit bearer ID.
+            guest_session_id = "local-development-guest-session"
 
         app_obj = scope.get("app")
         from backend.database.session import get_db
@@ -124,7 +130,12 @@ class GuestRunAccessMiddleware:
                 if run is None:
                     await self.app(scope, receive, send)
                     return
-                if run.user_id is not None or run.guest_id != guest.id:
+                allowed_legacy_unowned = (
+                    legacy_local_guest and run.user_id is None and run.guest_id is None
+                )
+                if run.user_id is not None or (
+                    run.guest_id != guest.id and not allowed_legacy_unowned
+                ):
                     await JSONResponse(
                         {"detail": "You do not have permission to access this repair run."},
                         status_code=403,
@@ -147,11 +158,15 @@ class GuestRunAccessMiddleware:
                 except ValueError:
                     limit, offset = 50, 0
 
-                # Guest sessions must never see unowned or authenticated-user runs.
-                query = db.query(Run).filter(
-                    Run.guest_id == guest.id,
-                    Run.user_id.is_(None),
-                )
+                # Production guest sessions never see unowned or authenticated-user
+                # runs. Local development retains access to legacy unowned fixtures.
+                query = db.query(Run).filter(Run.user_id.is_(None))
+                if legacy_local_guest:
+                    query = query.filter(
+                        (Run.guest_id == guest.id) | (Run.guest_id.is_(None))
+                    )
+                else:
+                    query = query.filter(Run.guest_id == guest.id)
                 if path.rstrip("/") == "/api/runs/active":
                     query = query.filter(Run.status.in_(("running", "pending")))
                 else:
