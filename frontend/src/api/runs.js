@@ -50,7 +50,15 @@ export async function getRunResults(runId) {
 }
 
 export async function downloadRunZip(runId) {
-  return apiRequest(`/api/runs/${runId}/download`);
+  return apiRequest(`/api/runs/${encodeURIComponent(runId)}/download`);
+}
+
+export async function downloadRunPatch(runId) {
+  return apiRequest(`/api/runs/${encodeURIComponent(runId)}/patch`);
+}
+
+export async function downloadRunReport(runId) {
+  return apiRequest(`/api/runs/${encodeURIComponent(runId)}/report`);
 }
 
 export async function listRuns(limit = 50, offset = 0) {

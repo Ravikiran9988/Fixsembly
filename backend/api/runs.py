@@ -23,7 +23,7 @@ from pathlib import Path
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from starlette.responses import StreamingResponse
+from starlette.responses import Response, StreamingResponse
 
 from backend.api.auth import get_optional_current_user
 from backend.core.config import settings
@@ -1561,6 +1561,218 @@ def download_repaired_project(
             "Content-Disposition": f'attachment; filename="{filename}"',
             "X-Fixsembly-Run-Id": resolved_id,
             "X-Fixsembly-File-Count": str(file_count),
+        },
+    )
+
+
+def _extract_latest_patch_text(run: Run, iterations: list[Iteration]) -> str | None:
+    """Return the latest non-empty unified diff (or patch fallback) for a run."""
+    for it in reversed(iterations):
+        changes = it.code_changes
+        if isinstance(changes, list):
+            for c in changes:
+                if not isinstance(c, dict):
+                    continue
+                if c.get("git_diff") and str(c["git_diff"]).strip():
+                    return str(c["git_diff"])
+                if c.get("change_type") != "none" and c.get("patch") and str(c["patch"]).strip():
+                    return str(c["patch"])
+
+    project = run.project
+    if project:
+        try:
+            from backend.tools.git_tools import get_git_diff
+
+            ws = WorkspaceManager.from_id(
+                _workspace_id_from_project(project),
+                base_dir=settings.workspace_path,
+            )
+            diff_res = get_git_diff(ws)
+            if diff_res.has_changes and diff_res.diff.strip():
+                return diff_res.diff
+        except Exception:
+            pass
+    return None
+
+
+def _build_markdown_report(run: Run, iterations: list[Iteration]) -> str:
+    """Render a structured Markdown diagnostic and audit report for a terminal repair run."""
+    project_name = run.project.name if run.project else "Python Project"
+    dur = None
+    if run.started_at and run.finished_at:
+        dur = round((run.finished_at - run.started_at).total_seconds(), 2)
+    elif iterations:
+        durs = [it.duration_seconds for it in iterations if it.duration_seconds is not None]
+        if durs:
+            dur = round(sum(durs), 2)
+
+    total_tokens = _aggregate_run_token_usage(iterations)
+    lines: list[str] = [
+        f"# Fixsembly Repair Audit Report — RUN-{run.id[:8].upper()}",
+        "",
+        f"- **Run ID:** `{run.id}`",
+        f"- **Project:** `{project_name}`",
+        f"- **Status:** `{run.status}`",
+        f"- **Iterations:** `{run.current_iteration} / {run.max_iterations}`",
+        f"- **Duration:** `{dur}s`" if dur is not None else "- **Duration:** `—`",
+    ]
+    if total_tokens:
+        lines.append(
+            f"- **Total Tokens:** `{total_tokens['total_tokens']:,}` "
+            f"(prompt: `{total_tokens['prompt_tokens']:,}`, completion: `{total_tokens['completion_tokens']:,}`)"
+        )
+    if run.custom_instructions:
+        lines.append(f"- **Repair Hints / Constraints:** {run.custom_instructions}")
+    if run.final_summary:
+        lines.append(f"- **Summary:** {run.final_summary}")
+
+    lines.extend(["", "---", ""])
+
+    if not iterations:
+        lines.append("_No iteration records available for this run._")
+        return "\n".join(lines) + "\n"
+
+    for it in iterations:
+        lines.append(f"## Iteration {it.iteration_number:02d}")
+        lines.append("")
+        if it.tests_passed is not None or it.tests_failed is not None:
+            lines.append(
+                f"- **Pytest Metrics:** `{it.tests_passed or 0}` passed, `{it.tests_failed or 0}` failed"
+            )
+        if it.stage_timings:
+            timing_parts = [f"{k}: `{v:.2f}s`" for k, v in it.stage_timings.items() if isinstance(v, (int, float))]
+            if timing_parts:
+                lines.append(f"- **Stage Timings:** {', '.join(timing_parts)}")
+        if isinstance(it.token_usage, dict) and isinstance(it.token_usage.get("total"), dict):
+            tot = it.token_usage["total"]
+            lines.append(f"- **Iteration Tokens:** `{tot.get('total_tokens', 0):,}`")
+        lines.append("")
+
+        if isinstance(it.architecture_plan, dict):
+            plan = it.architecture_plan
+            lines.append("### Architect Strategy")
+            if plan.get("summary"):
+                lines.append(str(plan["summary"]))
+            if plan.get("relevant_files"):
+                lines.append(f"- **Target Files:** {', '.join(f'`{f}`' for f in plan['relevant_files'])}")
+            if plan.get("suspected_issues"):
+                lines.append(f"- **Suspected Issues:** {', '.join(str(x) for x in plan['suspected_issues'])}")
+            lines.append("")
+
+        changes = it.code_changes if isinstance(it.code_changes, list) else []
+        if changes:
+            lines.append("### Code Modifications")
+            for c in changes:
+                if not isinstance(c, dict):
+                    continue
+                lines.append(f"- **File:** `{c.get('file_path', 'unknown')}` (`{c.get('change_type', 'write')}`)")
+                if c.get("explanation"):
+                    lines.append(f"- **Explanation:** {c['explanation']}")
+                diff_body = c.get("git_diff") or c.get("patch") or ""
+                if str(diff_body).strip():
+                    lines.extend(["", "```diff", str(diff_body).rstrip(), "```"])
+            lines.append("")
+
+        if isinstance(it.review_result, dict):
+            rev = it.review_result
+            lines.append("### Reviewer Audit Gate")
+            verdict = "APPROVED" if rev.get("approved") else "REJECTED"
+            lines.append(
+                f"- **Verdict:** `{verdict}` · **Root Cause Fixed:** `{rev.get('root_cause_fixed')}` "
+                f"· **Regression Risk:** `{rev.get('regression_risk', 'unknown')}`"
+            )
+            if rev.get("reasoning"):
+                lines.append(f"- **Reasoning:** {rev['reasoning']}")
+            if rev.get("recommendation"):
+                lines.append(f"- **Recommendation:** {rev['recommendation']}")
+            if isinstance(rev.get("issues"), list) and rev["issues"]:
+                lines.append("- **Flagged Issues:**")
+                for iss in rev["issues"]:
+                    lines.append(f"  - {iss}")
+            lines.append("")
+
+        if isinstance(it.test_results, dict) and str(it.test_results.get("stdout") or "").strip():
+            stdout_tail = str(it.test_results["stdout"]).strip()[-4000:]
+            lines.extend(["### Pytest Output", "```text", stdout_tail, "```", ""])
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+@router.get(
+    "/{run_id}/patch",
+    summary="Export the synthesized diff patch for any terminal run",
+)
+def download_run_patch(
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> Response:
+    """Export unified diff patch text for passed, partial, failed, or rejected terminal runs."""
+    run = _get_run_or_404(run_id, db)
+    _check_run_access(run, current_user)
+
+    if run.status in {"running", "pending"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Patch export is unavailable while the repair run is still active.",
+        )
+
+    iterations = (
+        db.query(Iteration)
+        .filter(Iteration.run_id == run.id)
+        .order_by(Iteration.iteration_number.asc())
+        .all()
+    )
+    patch_text = _extract_latest_patch_text(run, iterations)
+    if not patch_text:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No code patch was synthesized during this repair run.",
+        )
+
+    return Response(
+        content=patch_text,
+        media_type="text/x-diff; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="fixsembly-patch-{run.id}.diff"',
+            "X-Fixsembly-Run-Id": run.id,
+        },
+    )
+
+
+@router.get(
+    "/{run_id}/report",
+    summary="Export a Markdown repair audit report for any terminal run",
+)
+def download_run_report(
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> Response:
+    """Export a full Markdown engineering report covering diagnostics, diffs, timings, and audit."""
+    run = _get_run_or_404(run_id, db)
+    _check_run_access(run, current_user)
+
+    if run.status in {"running", "pending"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Markdown report export is unavailable while the repair run is still active.",
+        )
+
+    iterations = (
+        db.query(Iteration)
+        .filter(Iteration.run_id == run.id)
+        .order_by(Iteration.iteration_number.asc())
+        .all()
+    )
+    report_md = _build_markdown_report(run, iterations)
+
+    return Response(
+        content=report_md,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="fixsembly-report-{run.id}.md"',
+            "X-Fixsembly-Run-Id": run.id,
         },
     )
 

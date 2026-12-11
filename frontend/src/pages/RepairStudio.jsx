@@ -13,6 +13,8 @@ import {
   Compass,
   RefreshCw,
   RotateCcw,
+  FileText,
+  FileCode2,
 } from 'lucide-react';
 import AgentStepper from '../components/AgentStepper';
 import Terminal from '../components/Terminal';
@@ -21,7 +23,12 @@ import ReviewAudit from '../components/ReviewAudit';
 import { getRunStatus, getRunResults, cancelRun, retryRun } from '../api/runs';
 import { useRunStream } from '../api/sse';
 import { useToast } from '../context/ToastContext';
-import { isTerminalStatus, triggerRunDownload } from '../utils/runStatus';
+import {
+  isTerminalStatus,
+  triggerPatchDownload,
+  triggerReportDownload,
+  triggerRunDownload,
+} from '../utils/runStatus';
 import {
   buildIterationInspectorModel,
   filterTimelineEvents,
@@ -39,6 +46,7 @@ export default function RepairStudio() {
   const [loadError, setLoadError] = useState('');
   const [isCancelling, setIsCancelling] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
+  const [exportingKind, setExportingKind] = useState('');
   const [isRetrying, setIsRetrying] = useState(false);
   const [showRetryPanel, setShowRetryPanel] = useState(false);
   const [retryMaxIterations, setRetryMaxIterations] = useState(5);
@@ -130,6 +138,22 @@ export default function RepairStudio() {
     }
   };
 
+  const handleExportArtifact = async (kind) => {
+    if (!runId || !statusData || exportingKind) return;
+    setExportingKind(kind);
+    try {
+      if (kind === 'patch') {
+        await triggerPatchDownload(runId);
+      } else {
+        await triggerReportDownload(runId);
+      }
+    } catch (err) {
+      toast.error(`Export failed: ${err.message || 'Unable to export artifact'}`);
+    } finally {
+      setExportingKind('');
+    }
+  };
+
   const handleToggleRetry = () => {
     if (!showRetryPanel) {
       setRetryMaxIterations(statusData?.max_iterations || 5);
@@ -186,6 +210,10 @@ export default function RepairStudio() {
     testResults,
     selectedIteration,
   });
+
+  const hasAnyPatch =
+    Boolean(diffData?.diff || codeChange?.patch || codeChange?.git_diff) ||
+    resultIterations.some((it) => Boolean(it?.code_changes?.length || it?.coder));
 
   const visibleTimeline = filterTimelineEvents(
     statusData?.timeline,
@@ -255,6 +283,32 @@ export default function RepairStudio() {
               <RotateCcw className={`h-3.5 w-3.5 ${isRetrying ? 'animate-spin' : ''}`} />
               <span>{showRetryPanel ? 'Close Retry' : 'Retry Run'}</span>
             </button>
+          )}
+
+          {isTerminal && (
+            <>
+              <button
+                type="button"
+                onClick={() => handleExportArtifact('patch')}
+                disabled={!hasAnyPatch || Boolean(exportingKind)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition disabled:opacity-45 disabled:cursor-not-allowed"
+                title={hasAnyPatch ? 'Export synthesized unified diff (.diff)' : 'No code patch available for export'}
+              >
+                <FileCode2 className="h-3.5 w-3.5" />
+                <span>{exportingKind === 'patch' ? 'Exporting...' : 'Export .DIFF'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleExportArtifact('report')}
+                disabled={Boolean(exportingKind)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition disabled:opacity-45"
+                title="Download structured Markdown diagnostic & audit report (.md)"
+              >
+                <FileText className="h-3.5 w-3.5" />
+                <span>{exportingKind === 'report' ? 'Exporting...' : 'Export .MD'}</span>
+              </button>
+            </>
           )}
 
           <button
