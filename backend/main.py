@@ -115,6 +115,9 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
+        # Permit unique Vercel/Render preview hosts without a literal wildcard
+        # (which Starlette does not interpret as an origin pattern).
+        allow_origin_regex=r"https://[a-zA-Z0-9-]+[.](?:vercel[.]app|onrender[.]com)",
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

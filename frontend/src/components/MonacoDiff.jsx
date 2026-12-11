@@ -5,7 +5,6 @@ import { useTheme } from '../context/ThemeContext';
 
 export default function MonacoDiff({ diffData, codeChange }) {
   const { isDark } = useTheme();
-  const [sideBySide, setSideBySide] = useState(true);
 
   if (!diffData && !codeChange) {
     return (
@@ -81,7 +80,7 @@ export default function MonacoDiff({ diffData, codeChange }) {
       <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 dark:bg-[#0b111e] border-b border-slate-200 dark:border-slate-800 text-xs">
         <div className="flex items-center gap-2 overflow-x-auto">
           <FileCode className="h-4 w-4 text-brand-600 dark:text-brand-400 flex-shrink-0" />
-          {changedFiles.map((f, i) => (
+          {changedFiles.length ? changedFiles.map((file, index) => (
             <span
               key={i}
               className="px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 font-mono text-[11px]"
@@ -137,14 +136,12 @@ export default function MonacoDiff({ diffData, codeChange }) {
       </div>
 
       <div className="flex-1 relative">
-        <DiffEditor
+        <Editor
           height="100%"
-          language="python"
-          original={originalContent}
-          modified={modifiedContent}
+          language={language}
+          value={patch}
           theme={isDark ? 'vs-dark' : 'light'}
           options={{
-            renderSideBySide: sideBySide,
             readOnly: true,
             minimap: { enabled: false },
             fontSize: 12,
@@ -153,6 +150,8 @@ export default function MonacoDiff({ diffData, codeChange }) {
             automaticLayout: true,
             fontFamily: 'JetBrains Mono, Consolas, monospace',
             wordWrap: 'on',
+            renderWhitespace: 'selection',
+            folding: true,
           }}
         />
       </div>

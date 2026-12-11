@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     dependency_install_timeout_seconds: int = 120
     dependency_wheelhouse_dir: str = ""
     use_docker_sandbox: bool = False
-    docker_image: str = "python:3.11-slim"
+    docker_image: str = "fixsembly-pytest-sandbox:latest"
     execution_backend: Literal["local", "docker"] = "local"
 
     # Upload / File limits

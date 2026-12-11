@@ -223,6 +223,14 @@ export function useRunStream(runId, { enabled = true, onComplete = null } = {}) 
       stopPolling();
       setIsStreaming(false);
     };
+
+    connect();
+
+    return () => {
+      stopped = true;
+      controller.abort();
+      if (pollingTimer) clearInterval(pollingTimer);
+    };
   }, [runId, enabled]);
 
   return { data, error, isStreaming, refresh };
