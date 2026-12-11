@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
-# Start the Streamlit frontend
+# Start the current React + Vite frontend.
 set -euo pipefail
 
-cd "$(git rev-parse --show-toplevel)"
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR/frontend"
 
-echo "Starting AegisCode Frontend..."
-streamlit run frontend/app.py \
-    --server.port 8501 \
-    --server.address 0.0.0.0
+if [[ ! -d node_modules ]]; then
+    echo "Frontend dependencies are missing. Run 'npm ci' in frontend/ first." >&2
+    exit 1
+fi
+
+echo "Starting Fixsembly React frontend..."
+exec npm run dev -- --host 127.0.0.1

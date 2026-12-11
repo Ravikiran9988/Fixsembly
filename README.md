@@ -1,170 +1,173 @@
 # Fixsembly
 
+[![CI](https://github.com/Ravikiran9988/Fixsembly/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/Ravikiran9988/Fixsembly/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![React](https://img.shields.io/badge/Frontend-React%2018-61DAFB?logo=react&logoColor=20232A)](https://react.dev/)
+
 > **Three Agents. One Verified Fix.**  
-> *Self-Healing Multi-Agent Software Engineering System.*  
-> **Red to green, automatically.**
+> Self-healing multi-agent software engineering for Python projects.
 
-Fixsembly is an autonomous software engineering platform that detects, analyzes, and repairs failing Python projects using a LangGraph-coordinated multi-agent workflow. It combines an **Architect**, **Coder**, and **Reviewer** agent with authoritative Pytest execution, Monaco-powered unified-patch inspection, real-time Server-Sent Events (SSE) telemetry, and strict anti-tampering security policies.
+Fixsembly analyses failing Python projects, proposes focused source changes, executes Pytest, and independently reviews the result. A LangGraph workflow coordinates the **Architect**, **Coder**, and **Reviewer** agents. The test runner—not an LLM's description of its own work—is the authority for whether tests pass.
 
----
+## Project status and deployment safety
 
-## Production Deployment Safety
+Fixsembly includes a React application, FastAPI API, authentication, project/run history, a multi-agent repair workflow, and local/Docker execution backends. The repository is production-hardened in several important areas, but **the hosted Render blueprint does not currently enable public repair execution**.
 
-The Render blueprint configures `ENV=production` and deliberately keeps
-`EXECUTION_BACKEND=local`. The API therefore remains available for the public
-landing page, health checks, documentation, and account flows, but repair-run
-creation returns **HTTP 503** until a separately isolated execution worker is
-connected. This is intentional: a native Render web service must not execute
-untrusted uploaded Python inside the API process.
+The checked-in Render configuration deliberately sets `ENV=production` and `EXECUTION_BACKEND=local`. The API fails closed and returns **HTTP 503 for repair-run creation** until a separately isolated execution service is connected. This prevents untrusted uploaded Python from running inside the public API process.
 
-Do not change the production execution setting to `local` to make repairs run.
-The Docker runner can be used only where a Docker daemon and a purpose-built
-sandbox image are available. The current Render web service does not provide
-that execution plane, and the Docker runner does not automatically install
-arbitrary project dependencies inside its container.
+There are two additional deployment constraints to understand before opening the service to public workloads:
 
-For Render deployments, configure `OPENAI_API_KEY` in the service environment.
-The frontend build uses `VITE_BACKEND_URL`; the API CORS allowlist must include
-the exact public frontend origin. The API health endpoint is `/health`.
+- The Docker backend requires a reachable Docker daemon and a reviewed sandbox image. A normal Render web service does not provide that execution plane. The sandbox image includes Pytest but does not automatically install arbitrary dependencies from uploaded projects.
+- Repair jobs currently use in-process FastAPI background tasks. A durable queue and separately managed worker are required before promising that long-running jobs survive service restarts or scale-out.
 
-Background repair work currently uses in-process FastAPI background tasks.
-For long-running public workloads, deploy a durable queue/worker before
-advertising guaranteed completion across service restarts.
+Do not remove the production execution guard simply to make the Run button work. See [Deployment](docs/DEPLOYMENT.md) for the current deployment model and the requirements for enabling repairs safely.
 
----
-
-## 🎯 What Fixsembly Does
-
-Fixsembly accepts a Python project with failing Pytest tests and autonomously works through a verification-gated repair loop:
+## How a repair works
 
 ```text
-Upload Project ZIP
-       ↓
-Initial Pytest Assessment
-       ↓
-Architect Agent — Root Cause Analysis & Plan Formulation
-       ↓
-Coder Agent — Targeted Patch Synthesis (Strict Policy Guarded)
-       ↓
-Pytest Execution Backend — Verification Truth (Exit Code Gate)
-       ↓
-Reviewer Agent — Independent Audit & Regression Risk Gate
-       ↓
-Pass → Verified Fix Ready (.ZIP)  |  Fail → Next Repair Iteration
+Python project ZIP
+       |
+       v
+Archive validation and workspace setup
+       |
+       v
+Baseline Pytest run
+       |
+       v
+Architect -> root-cause analysis and repair plan
+       |
+       v
+Coder -> focused source patch
+       |
+       v
+Pytest -> authoritative process exit code and test report
+       |
+       v
+Reviewer -> diff and regression-risk review
+       |
+       +---- verified ----> export patch / repaired project
+       |
+       +---- not verified -> bounded retry or safe stop
 ```
 
-The system uses **actual Pytest exit codes** as the source of truth for test outcomes instead of trusting an LLM's claim that a fix works.
+The workflow is bounded by iteration and execution limits. Test files and protected paths are guarded by policy checks; passing status is based on the Pytest process result, not on an agent's claim.
 
----
+## Capabilities
 
-## 🤖 Multi-Agent Architecture
+- **Three-agent workflow:** Architect, Coder, and independent Reviewer roles coordinated by LangGraph.
+- **Test-gated repairs:** baseline and post-patch Pytest execution with bounded timeouts.
+- **Iteration inspector:** inspect each repair iteration, its test output, patch, review, and inherited plan.
+- **Guided repairs:** provide custom repair instructions to constrain the agents' work.
+- **Operational telemetry:** stage timings and token usage where the provider returns usage data.
+- **Retry and history:** retry runs, inspect previous runs, and delete run data.
+- **Patch and report export:** inspect and export patches/reports, including partial-run artefacts where available.
+- **Workspace lifecycle:** bounded uploads, path validation, dependency-isolation support, and expiry cleanup.
+- **Live UI updates:** Server-Sent Events with REST polling fallback.
+- **Authentication:** account and guest-session flows with ownership checks.
 
-- **Architect Agent**: Read-only analysis agent that parses pytest failure diagnostics, error tracebacks, and directory structure to formulate a structured `ArchitecturePlan`.
-- **Coder Agent**: Synthesizes minimal unified diff patches or surgical file writes. Includes an automated recovery fallback if diff headers are malformed.
-- **Reviewer Agent**: Independent quality gate that audits Git diffs and before/after test results to assess regression risk.
-- **Pytest Runner**: Bounded subprocess execution; Docker isolation is available when a Docker daemon and the configured sandbox image are provided. Production local execution is blocked.
-- **LangGraph StateGraph**: Orchestrates agents, handles patch retries, and invokes loop detection to prevent infinite failing cycles.
+## Architecture
 
----
+| Layer | Main components |
+|---|---|
+| Frontend | React, Vite, Tailwind CSS, React Router, Monaco Editor, Lucide React |
+| API | FastAPI, Starlette, Pydantic Settings |
+| Agent orchestration | LangGraph, LangChain |
+| Model access | OpenAI-compatible providers (including Groq), Ollama, and mock provider |
+| Persistence | SQLAlchemy; SQLite for local development and PostgreSQL for hosted deployments |
+| Execution | bounded local subprocess runner for trusted development; optional Docker runner |
+| Quality | Pytest, Ruff, Node's built-in test runner, Vite production build |
 
-## 🖥️ Technology Stack
-
-### Frontend
-- **Framework**: React 18+ (Pure JavaScript)
-- **Bundler & Dev Server**: Vite
-- **Styling**: Tailwind CSS (Cyber-engineering dark/light palette)
-- **Routing**: React Router v6
-- **Iconography**: Lucide React
-- **Code & Diff Inspection**: Monaco Editor (`@monaco-editor/react`)
-- **Real-Time Telemetry**: Server-Sent Events (SSE) via `useRunStream` hook with REST polling fallback
-
-### Backend
-- **API Framework**: FastAPI & Starlette
-- **State Machine**: LangGraph (v1.2+) & LangChain Core
-- **Database**: SQLAlchemy 2.0 ORM (SQLite for local dev, PostgreSQL for production)
-- **Authentication**: JWT Bearer tokens + bcrypt password hashing & guest sessions
-- **Testing Engine**: Subprocess Pytest runner with hard timeouts
-- **Diff Tracking**: Ephemeral Git repository tracking
-
----
-
-## 📁 Repository Structure
+## Repository layout
 
 ```text
-Fixsembly/
-├── backend/
-│   ├── agents/          # Architect, Coder, Reviewer agents, schemas, policies, prompts
-│   ├── api/             # FastAPI routers (runs, projects, auth, guests, health) & SSE stream
-│   ├── context/         # Bounded context builder with prompt injection defenses
-│   ├── core/            # Configuration settings, logging, and security
-│   ├── database/        # SQLAlchemy models (Run, Project, Iteration, Event) & persistence
-│   ├── execution/       # Workspace manager & sandboxed execution backends
-│   ├── graph/           # LangGraph state machine, nodes, conditional routers, loop detector
-│   ├── llm/             # LLM provider abstractions (Groq, Ollama, Mock)
-│   ├── tools/           # Pytest runner, Git diff tools, and filesystem operations
-│   └── main.py          # FastAPI application factory
-├── frontend/            # React + Vite + Tailwind CSS SPA
-│   ├── src/
-│   │   ├── api/         # API client, run endpoints, auth, and SSE hook
-│   │   ├── components/  # Navbar, Sidebar, AgentStepper, MonacoDiff, Terminal, ReviewAudit
-│   │   ├── context/     # AuthContext (Guest + User) and ThemeContext
-│   │   └── pages/       # Landing, Overview, NewRepair, RepairStudio, History, Health, Docs
-│   ├── nginx.conf       # Production Nginx reverse-proxy configuration
-│   └── package.json     # Frontend dependencies
-├── frontend_legacy/     # Preserved legacy Streamlit frontend
-├── demo_projects/       # Buggy calculator sample project & packaged ZIP
-├── evaluation/          # Benchmark evaluation suite
-├── tests/               # 22 test suites covering all backend phases & SSE streaming
-├── Dockerfile           # Backend container
-├── Dockerfile.frontend  # Multi-stage React + Nginx container
-├── docker-compose.yml   # Multi-service stack (Postgres, FastAPI backend, React frontend)
-└── pyproject.toml       # Ruff and Pytest configuration
+backend/                 FastAPI API, agents, graph, persistence and execution
+frontend/                React + Vite application
+frontend_legacy/         Preserved legacy Streamlit UI
+tests/                   Backend and frontend utility tests
+demo_projects/           Small sample Python project
+evaluation/               Deterministic repair benchmark cases
+docs/                    Deployment, evaluation and demo documentation
+scripts/                 Local development and verification helpers
+Dockerfile                Backend container
+Dockerfile.frontend       Nginx-served frontend container
+Dockerfile.sandbox        Minimal Pytest sandbox image
+docker-compose.yml        Local development stack
+render.yaml               Render blueprint (repair execution disabled by default)
+pyproject.toml            Pytest and Ruff configuration
 ```
 
----
+## Requirements
 
-## 🚀 Quick Start
+- Python **3.12**
+- Node.js **22** and npm
+- PostgreSQL for shared/hosted deployments (SQLite is suitable for local development)
+- Docker Engine only when using the Docker execution backend
 
-### 1. Run via Docker Compose (local development)
+## Run locally
+
+### 1. Clone and create a Python environment
+
+```bash
+git clone https://github.com/Ravikiran9988/Fixsembly.git
+cd Fixsembly
+
+python3.12 -m venv .venv
+# macOS / Linux
+source .venv/bin/activate
+# Windows PowerShell
+# .venv\Scripts\Activate.ps1
+
+python -m pip install --upgrade pip
+python -m pip install -r requirements.txt -r requirements-dev.txt
+cp .env.example .env
+```
+
+The example configuration uses `LLM_PROVIDER=mock` so a local smoke test does not require a paid model key. To use a hosted model, set `LLM_PROVIDER=openai_compatible`, provide `OPENAI_API_KEY`, and configure `OPENAI_BASE_URL` for your provider.
+
+### 2. Start the API
+
+From the repository root:
+
+```bash
+uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+API health: [http://localhost:8000/health](http://localhost:8000/health)  
+Interactive API docs: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+### 3. Start the React frontend
+
+In a second terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [http://localhost:5173](http://localhost:5173). The Vite development proxy routes API requests to the local backend. For a different backend, set `VITE_BACKEND_URL` in the frontend build environment.
+
+### Docker Compose alternative
 
 ```bash
 docker compose up --build
 ```
-- React Frontend: http://localhost:3000
-- FastAPI Backend & Swagger Docs: http://localhost:8000/docs
 
-### 2. Run Locally (trusted projects only)
+The compose stack exposes the React frontend on port **3000** and the API on port **8000**. It uses the mock LLM provider for local development. Its local execution setting is intended for trusted projects only.
 
-**Start Backend:**
+## Tests and quality checks
+
+Run the checks from the repository root:
+
 ```bash
-pip install -r requirements.txt
-uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+python -m pip check
+python -m ruff check backend/ frontend_legacy/ tests/
+python -m pytest -q --cov=backend --cov-report=term-missing
 ```
 
-**Start Frontend:**
-```bash
-cd frontend
-npm install
-npm run dev
-```
-Open http://localhost:5173 in your browser.
+Run frontend utility tests and the production build:
 
-> **Execution safety:** the local runner executes uploaded Python tests inside the API service environment and is for trusted local projects only. Production deployments intentionally reject local execution. Enable public repairs only after connecting a separately isolated Docker or remote sandbox worker. The Render blueprint keeps the API and UI available but repair execution returns HTTP 503 until that worker is configured.
-
-### Frontend deployment configuration
-
-Set `VITE_BACKEND_URL` to the backend origin (for example, the HTTPS Render service URL) in the frontend hosting provider before building. The frontend accepts either a full URL or a host name.
-
----
-
-## 🧪 Testing
-
-Run backend test suites:
-```bash
-pytest -q
-```
-
-Test frontend utilities and build the React app:
 ```bash
 cd frontend
 npm ci
@@ -172,12 +175,35 @@ npm test
 npm run build
 ```
 
-### Docker sandbox image
+The same core checks run in GitHub Actions for pushes and pull requests targeting `main` and `v2-development`.
 
-Build the runner image before selecting `EXECUTION_BACKEND=docker`:
-```bash
-docker build -f Dockerfile.sandbox -t fixsembly-pytest-sandbox:latest .
-```
-The sandbox has Pytest preinstalled, runs without network access and mounts the uploaded project read-only. Project-specific third-party dependencies must already be available in the sandbox image; dependency installation from untrusted project archives is not performed automatically.
+## Execution and security model
 
-The Render blueprint deliberately keeps `EXECUTION_BACKEND=local` with `ENV=production`, so repair creation returns HTTP 503 until a separate isolated execution service is available. Do not remove this guard to make the UI appear functional.
+**Local execution is not a security boundary.** The local backend starts a host subprocess and is suitable only for trusted development projects. Do not expose it to untrusted uploads or public multi-tenant traffic.
+
+The Docker backend runs Pytest in an ephemeral container with network disabled, a read-only root filesystem, a read-only project mount, non-root execution, and CPU/memory/time limits. It still requires a reachable Docker daemon. The supplied sandbox image contains Python and Pytest; add only reviewed, trusted dependencies to a custom image when required.
+
+Other important boundaries:
+
+- Never commit `.env` files, signing keys, database credentials, or provider API keys.
+- Use a unique production `SECRET_KEY` of at least 32 characters.
+- Set `CORS_ORIGINS` to exact trusted frontend origins.
+- Keep the production execution backend fail-closed until an isolated execution worker and durable job processing are in place.
+- Treat uploaded repositories, README files, comments, tests, and source files as untrusted input to the agents.
+
+See [Security Policy](SECURITY.md) and [Deployment](docs/DEPLOYMENT.md).
+
+## Documentation and project policies
+
+- [Deployment guide](docs/DEPLOYMENT.md)
+- [Evaluation snapshot and limitations](docs/EVALUATION.md)
+- [Demo script](docs/DEMO_SCRIPT.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
+- [Support](SUPPORT.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
+- [Third-party notices](THIRD_PARTY_NOTICES.md)
+
+## License
+
+The original Fixsembly project code is released under the [MIT License](LICENSE), copyright © 2026 Medicharla Ravi Kiran. Third-party libraries, fonts, icons, and bundled resources remain subject to their respective licenses; see [Third-party notices](THIRD_PARTY_NOTICES.md).

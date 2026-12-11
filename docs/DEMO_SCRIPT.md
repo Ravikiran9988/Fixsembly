@@ -1,37 +1,67 @@
-# AegisCode 2:30 Minute Capstone Demonstration Script
+# Fixsembly Demo Script
 
-**Title**: AegisCode — Self-Healing Multi-Agent Software Engineering System  
-**Presenter**: Senior Software / AI Engineer  
-**Target Duration**: 2 minutes 30 seconds  
+**Title:** Fixsembly — Three Agents. One Verified Fix.  
+**Target duration:** approximately 2 minutes 30 seconds  
+**Recommended environment:** local development with a trusted sample project
 
----
+> The current Render blueprint keeps public repair execution disabled. Run this demonstration locally or in a separately configured isolated execution environment; do not imply that the public Render deployment can currently execute uploaded repairs.
 
-## ⏱️ Video Timeline & Script
+## Before recording
 
-### 0:00 – 0:20 | Introduction & Problem Statement
-* **Visual**: Streamlit Frontend Title Screen (`http://localhost:8501`).
-* **Audio**: "Welcome to AegisCode — an autonomous, self-healing multi-agent software engineering system built with LangGraph, FastAPI, Streamlit, and Pytest. Traditional LLM code tools require constant human intervention or hallucinate test passes. AegisCode accepts Python projects with failing pytest suites, isolates the workspace, and orchestrates specialized agents to repair bugs autonomously."
+1. Follow the [local setup guide](../README.md#run-locally).
+2. Start the FastAPI backend and React development server.
+3. Configure a hosted model provider if the demonstration requires real model responses. The mock provider is useful for deterministic smoke checks.
+4. Use the bundled `demo_projects/buggy_calculator.zip` sample project.
+5. Confirm the API reports healthy at `/health` and verify that the configured execution backend is appropriate for the trusted demo environment.
 
-### 0:20 – 0:40 | System Architecture
-* **Visual**: Architecture Diagram tab / README diagram display.
-* **Audio**: "AegisCode follows a strict 3-tier architecture. FastAPI powers the REST backend, SQLite/PostgreSQL tracks state, and LangGraph manages state graph transitions. Uploaded project code never runs directly on the main host; pytest is executed inside an isolated sandbox with authoritative exit codes."
+## Demo timeline
 
-### 0:40 – 1:00 | Project Upload & Initial Failure Detection
-* **Visual**: Drag-and-drop `demo_projects/buggy_calculator.zip` into Streamlit. Click "Upload & Initialize", then "Start Autonomous Repair Graph".
-* **Audio**: "Let's upload a buggy calculator project containing failing pytest unit tests. AegisCode unpacks the archive into an isolated workspace, initializes Git snapshot tracking, and executes an initial test pass, confirming 2 failing tests."
+### 0:00–0:20 — Problem and product
 
-### 1:00 – 1:30 | Multi-Agent Repair Loop (Architect → Coder → Test)
-* **Visual**: Live Iteration Timeline in Streamlit dashboard updating in real-time.
-* **Audio**: "The LangGraph graph invokes the **Architect Agent** to analyze the failing stack trace and produce an `ArchitecturePlan`. Next, the **Coder Agent** generates a targeted patch for `calculator.py`. Security policies intercept and verify that no test files or `.env` files are altered. The **Test Node** then executes Pytest, capturing standard output."
+**Visual:** Fixsembly landing page.
 
-### 1:30 – 1:50 | Independent Reviewer Audit
-* **Visual**: Reviewer tab expanding in Streamlit showing Git Diff and Approval badge (`APPROVED: True`).
-* **Audio**: "Before accepting the repair, the **Reviewer Agent** independently audits the Git diff against initial test logs to assess regression risk. Since all pytest tests pass and the reviewer approves, the decision router terminates the state machine with status `PASSED`."
+**Narration:**  
+“Fixsembly is a multi-agent software engineering system for Python projects. It investigates failing tests, proposes a source change, executes Pytest, and submits the result to an independent review stage. The test runner—not the language model—decides whether the tests passed.”
 
-### 1:50 – 2:10 | Verification & Git Diff Inspection
-* **Visual**: Streamlit Git Diff viewer displaying fixed `subtract` and `multiply` functions.
-* **Audio**: "Here we see the exact Git diff applied by AegisCode. The buggy math operators were cleanly repaired without modifying any test assertions."
+### 0:20–0:45 — Workflow
 
-### 2:10 – 2:30 | Security Controls & Evaluation Summary
-* **Visual**: Evaluation metrics table & security matrix.
-* **Audio**: "AegisCode enforces strict security controls: Zip Slip path traversal protection, prompt injection resistance, loop fingerprint detection, and test protection policies. In benchmark evaluations, AegisCode achieves a 100% success rate on clean algorithmic repair tasks. Thank you!"
+**Visual:** Show the Architect, Coder, Pytest, and Reviewer stages.
+
+**Narration:**  
+“The Architect analyses the failure and produces a structured plan. The Coder prepares a focused patch. Pytest executes under configured time and resource bounds. The Reviewer then examines the change and test evidence for regression risk.”
+
+### 0:45–1:15 — Start a sample repair
+
+**Visual:** Open Repair Studio, load the bundled calculator project, and start a run.
+
+**Narration:**  
+“This sample project contains intentionally incorrect calculator behavior. Fixsembly establishes a baseline, records the failure evidence, and begins a bounded repair iteration.”
+
+### 1:15–1:45 — Inspect the iteration
+
+**Visual:** Show the iteration inspector, agent output, patch, test output, and stage telemetry where available.
+
+**Narration:**  
+“The iteration view keeps the plan, code change, test report, and reviewer assessment together. The patch viewer displays the captured unified diff as-is, so the evidence is not reconstructed from incomplete diff fragments.”
+
+### 1:45–2:10 — Verify the result
+
+**Visual:** Show the actual Pytest result and reviewer assessment.
+
+**Narration:**  
+“A successful result requires the test process to exit successfully. An agent saying ‘fixed’ is not enough. When the tests do not pass, Fixsembly can retry within its configured limits or stop safely.”
+
+### 2:10–2:30 — Security and deployment honesty
+
+**Visual:** Show Health/Docs and the deployment safety note.
+
+**Narration:**  
+“Fixsembly includes archive path checks, protected-file policies, run ownership checks, timeouts, and optional Docker-based test execution. Local subprocess execution is not a security boundary. The checked-in Render blueprint intentionally disables public repair execution until an isolated worker and durable job processing are connected.”
+
+## Recording checklist
+
+- [ ] Use the current React frontend, not the preserved legacy Streamlit UI.
+- [ ] Hide all API keys, tokens, user data, and private repository contents.
+- [ ] Show real test output; do not substitute a mock success screen for a real verification.
+- [ ] Do not claim a 100% repair rate or imply that every benchmark passes.
+- [ ] Clearly identify any mock-provider or pre-recorded illustrative content.
