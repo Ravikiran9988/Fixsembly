@@ -199,7 +199,7 @@ const POLICY_SPEC = [
   },
 ];
 
-export default function Landing() {
+export default function Landing({ onOpenAuthModal }) {
   const { user, isGuest, enterAsGuest } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
@@ -210,12 +210,13 @@ export default function Landing() {
 
   const activeWell = ASSAY_WELLS.find((w) => w.id === selectedWellId) || ASSAY_WELLS[3];
 
-  const handleQuickStart = async (e) => {
+  const handleQuickStart = (e) => {
     e?.preventDefault();
     if (!user && !isGuest) {
-      await enterAsGuest(quickName.trim() || 'Guest Engineer');
+      onOpenAuthModal?.('/overview');
+      return;
     }
-    navigate('/repair/new');
+    navigate('/overview');
   };
 
   const handleRunDemoDirectly = async () => {

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -16,21 +16,56 @@ import Health from './pages/Health';
 import Docs from './pages/Docs';
 
 function AppLayout() {
-  const { user, isGuest } = useAuth();
+  const { user, isGuest, isLoading } = useAuth();
   const location = useLocation();
+  const navigate = useNavigate();
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [pendingDestination, setPendingDestination] = useState('/overview');
 
   const hasWorkspace = Boolean(user || isGuest);
-  const isLandingRoute = location.pathname === '/' && !hasWorkspace;
-  const showSidebar = !isLandingRoute;
+  const isProtectedPath = location.pathname !== '/';
+  const showSidebar = hasWorkspace;
+
+  const openAuthModal = (destination = '/overview') => {
+    setPendingDestination(destination);
+    setAuthModalOpen(true);
+  };
+
+  const closeAuthModal = () => {
+    setAuthModalOpen(false);
+    setPendingDestination('/overview');
+  };
+
+  const completeAuthentication = () => {
+    const destination = pendingDestination || '/overview';
+    setAuthModalOpen(false);
+    setPendingDestination('/overview');
+    navigate(destination, { replace: true });
+  };
+
+  useEffect(() => {
+    if (isLoading || hasWorkspace || !isProtectedPath) return;
+
+    setPendingDestination(`${location.pathname}${location.search}${location.hash}`);
+    setAuthModalOpen(true);
+    navigate('/', { replace: true });
+  }, [
+    hasWorkspace,
+    isLoading,
+    isProtectedPath,
+    location.pathname,
+    location.search,
+    location.hash,
+    navigate,
+  ]);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#f4f6fa] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 transition-colors duration-150">
       <Navbar
-        onOpenAuthModal={() => setAuthModalOpen(true)}
+        onOpenAuthModal={openAuthModal}
         mobileNavOpen={mobileNavOpen}
-        onToggleMobileNav={() => setMobileNavOpen((prev) => !prev)}
+        onToggleMobileNav={showSidebar ? () => setMobileNavOpen((prev) => !prev) : null}
         showSidebar={showSidebar}
       />
 
@@ -42,6 +77,9 @@ function AppLayout() {
         />
 
         <main className={`flex-1 overflow-y-auto ${showSidebar ? 'p-4 sm:p-6 lg:p-8' : ''}`}>
+          {!hasWorkspace && isProtectedPath ? (
+            <Landing onOpenAuthModal={openAuthModal} />
+          ) : (
           <Routes>
             <Route
               path="/"
@@ -49,7 +87,7 @@ function AppLayout() {
                 hasWorkspace ? (
                   <Overview />
                 ) : (
-                  <Landing onOpenAuthModal={() => setAuthModalOpen(true)} />
+                  <Landing onOpenAuthModal={openAuthModal} />
                 )
               }
             />
@@ -62,10 +100,15 @@ function AppLayout() {
             <Route path="/docs" element={<Docs />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          )}
         </main>
       </div>
 
-      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={closeAuthModal}
+        onSuccess={completeAuthentication}
+      />
     </div>
   );
 }

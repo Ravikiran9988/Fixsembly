@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, Lock, Mail, User, ShieldCheck, ArrowRight } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-export default function AuthModal({ isOpen, onClose }) {
+export default function AuthModal({ isOpen, onClose, onSuccess }) {
   const [tab, setTab] = useState('guest');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -13,6 +13,11 @@ export default function AuthModal({ isOpen, onClose }) {
   const [isLoading, setIsLoading] = useState(false);
 
   const { login, register, enterAsGuest } = useAuth();
+
+  const completeAuthentication = () => {
+    if (onSuccess) onSuccess();
+    else onClose();
+  };
 
   useEffect(() => {
     if (!isOpen) return undefined;
@@ -31,7 +36,7 @@ export default function AuthModal({ isOpen, onClose }) {
     setError('');
     try {
       await enterAsGuest(guestNameInput.trim() || 'Guest Engineer');
-      onClose();
+      completeAuthentication();
     } catch (err) {
       setError(err.message || 'Failed to enter as guest');
     } finally {
@@ -45,7 +50,7 @@ export default function AuthModal({ isOpen, onClose }) {
     setError('');
     try {
       await login(email, password);
-      onClose();
+      completeAuthentication();
     } catch (err) {
       setError(err.message || 'Invalid email or password');
     } finally {
@@ -73,7 +78,7 @@ export default function AuthModal({ isOpen, onClose }) {
         nickname: nickname.trim() || undefined,
       });
       await login(email, password);
-      onClose();
+      completeAuthentication();
     } catch (err) {
       setError(err.message || 'Registration failed');
     } finally {
