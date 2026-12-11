@@ -30,6 +30,8 @@ def upsert_iteration(
     tests_failed: int | None = None,
     approved: bool | None = None,
     duration_seconds: float | None = None,
+    stage_timings: dict[str, Any] | None = None,
+    token_usage: dict[str, Any] | None = None,
 ) -> Iteration | None:
     """
     Atomically insert or update an Iteration record for a given run and iteration number.
@@ -73,6 +75,36 @@ def upsert_iteration(
             it.approved = approved
         if duration_seconds is not None:
             it.duration_seconds = duration_seconds
+        if stage_timings is not None:
+            merged_timings = dict(it.stage_timings or {})
+            for stage_key, val in stage_timings.items():
+                if isinstance(val, int | float) and not isinstance(val, bool):
+                    merged_timings[stage_key] = round(float(val), 3)
+            it.stage_timings = merged_timings
+        if token_usage is not None:
+            merged_usage = {
+                k: dict(v)
+                for k, v in (it.token_usage or {}).items()
+                if isinstance(v, dict) and k != "total"
+            }
+            for stage_key, u in token_usage.items():
+                if stage_key == "total" or not isinstance(u, dict):
+                    continue
+                merged_usage[stage_key] = {
+                    "prompt_tokens": int(u.get("prompt_tokens", 0) or 0),
+                    "completion_tokens": int(u.get("completion_tokens", 0) or 0),
+                    "total_tokens": int(u.get("total_tokens", 0) or 0),
+                }
+            if merged_usage:
+                p_sum = sum(v.get("prompt_tokens", 0) for v in merged_usage.values())
+                c_sum = sum(v.get("completion_tokens", 0) for v in merged_usage.values())
+                t_sum = sum(v.get("total_tokens", 0) for v in merged_usage.values()) or (p_sum + c_sum)
+                merged_usage["total"] = {
+                    "prompt_tokens": p_sum,
+                    "completion_tokens": c_sum,
+                    "total_tokens": t_sum,
+                }
+            it.token_usage = merged_usage
 
         db.commit()
         db.refresh(it)

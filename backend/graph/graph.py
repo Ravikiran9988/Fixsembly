@@ -23,6 +23,7 @@ from backend.core.logging import get_logger
 from backend.database.models import Run
 from backend.graph.loop_detector import compute_failure_fingerprint, is_repeated_failure
 from backend.graph.nodes import (
+    _is_run_cancelled,
     architect_node,
     coder_node,
     initial_test_node,
@@ -342,14 +343,9 @@ def run_repair_workflow(
         final_state["status"] = "error"
         final_state["termination_reason"] = f"llm_error: {exc}"
 
-    if db and run_id:
-        try:
-            r_rec = db.get(Run, run_id)
-            if r_rec and r_rec.status == "cancelled":
-                final_state["status"] = "cancelled"
-                final_state["termination_reason"] = "cancelled_by_user"
-        except Exception:
-            pass
+    if db and run_id and _is_run_cancelled(run_id, db):
+        final_state["status"] = "cancelled"
+        final_state["termination_reason"] = "cancelled_by_user"
 
     if final_state.get("status") in ("running", "passed"):
         test_data = final_state.get("test_result")
@@ -386,14 +382,17 @@ def run_repair_workflow(
 
     if db and run_id:
         try:
+            db.expire_all()
             run_rec = db.get(Run, run_id)
             if run_rec:
                 run_rec.status = final_state.get("status", "error")
                 run_rec.current_iteration = final_state.get("iteration", 1)
-                run_rec.finished_at = datetime.now(timezone.utc)
+                if run_rec.finished_at is None or run_rec.status != "cancelled":
+                    run_rec.finished_at = datetime.now(timezone.utc)
                 run_rec.final_summary = (
-                    f"Graph terminated with status={run_rec.status!r}, "
-                    f"reason={final_state.get('termination_reason')!r}"
+                    "Repair run cancelled by user."
+                    if run_rec.status == "cancelled"
+                    else f"Graph terminated with status={run_rec.status!r}, reason={final_state.get('termination_reason')!r}"
                 )
                 db.commit()
         except Exception as exc:

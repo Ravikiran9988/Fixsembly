@@ -6,8 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node --test src/utils/dashboardMetrics.test.js",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node --test ../tests/test_iteration_inspector.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.6.0",

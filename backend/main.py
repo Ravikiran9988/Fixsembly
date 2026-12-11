@@ -1,10 +1,11 @@
 """FastAPI application factory."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,6 +21,27 @@ from backend.core.logging import setup_logging
 from backend.database.init_db import init_db
 
 logger = logging.getLogger(__name__)
+
+
+def _sweep_expired_workspaces() -> None:
+    """Run one synchronous TTL sweep against inactive on-disk workspaces."""
+    from backend.database.session import SessionLocal
+    from backend.execution.workspace import cleanup_expired_workspaces
+
+    db = SessionLocal()
+    try:
+        summary = cleanup_expired_workspaces(base_dir=settings.workspace_path, db=db)
+        if summary.removed:
+            logger.info(
+                "Workspace TTL cleanup removed %d expired directory(s), freed %d bytes",
+                summary.removed,
+                summary.freed_bytes,
+            )
+    except Exception as exc:
+        logger.warning("Workspace TTL cleanup error (non-fatal): %s", exc)
+    finally:
+        db.close()
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -40,17 +62,38 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             DockerExecutionBackend()
             logger.info("Production Docker sandbox validated successfully")
         else:
-            # Keep health/auth services available, but the execution factory
-            # rejects repair requests until an isolated worker is configured.
+            # Keep health and account services online, but fail closed for repairs.
+            # The execution factory returns HTTP 503 until a separate sandbox worker
+            # is configured; a Render web service must never run uploaded code locally.
             logger.error(
-                "Unsafe local code execution is disabled in production. "
-                "Project repair requests will return HTTP 503 until a sandbox worker is configured."
+                "Unsafe local execution is disabled in production. "
+                "Repair requests will return HTTP 503 until an isolated worker is configured."
             )
 
     init_db()
+
+    cleanup_task: asyncio.Task[None] | None = None
+    if settings.workspace_ttl_hours > 0:
+        await asyncio.to_thread(_sweep_expired_workspaces)
+        if settings.workspace_cleanup_interval_minutes > 0:
+            interval_sec = settings.workspace_cleanup_interval_minutes * 60
+
+            async def _cleanup_loop() -> None:
+                while True:
+                    await asyncio.sleep(interval_sec)
+                    await asyncio.to_thread(_sweep_expired_workspaces)
+
+            cleanup_task = asyncio.create_task(_cleanup_loop())
+
     logger.info("Application ready")
-    yield
-    logger.info("Shutting down %s", settings.app_name)
+    try:
+        yield
+    finally:
+        if cleanup_task is not None:
+            cleanup_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await cleanup_task
+        logger.info("Shutting down %s", settings.app_name)
 
 
 def create_app() -> FastAPI:

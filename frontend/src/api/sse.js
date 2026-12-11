@@ -1,162 +1,227 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { getAuthHeaders, getApiBaseUrl } from './client';
+import { getAuthHeaders } from './client';
 import { getRunStatus } from './runs';
 
-const TERMINAL_STATUSES = new Set([
-  'passed', 'already_passing', 'failed', 'stalled', 'error', 'cancelled',
-  'partially_repaired', 'reviewer_rejected', 'test_error', 'timeout',
-]);
+const TERMINAL_STATUSES = [
+  'passed',
+  'already_passing',
+  'failed',
+  'stalled',
+  'error',
+  'cancelled',
+  'partially_repaired',
+  'reviewer_rejected',
+  'test_error',
+  'timeout',
+];
 
 /**
- * Authenticated SSE stream for repair runs. Fetch is used because EventSource
- * cannot attach the JWT and guest-session headers required by the API.
- * REST polling remains the fallback when streaming is unavailable.
+ * Custom React hook connecting to Fixsembly Server-Sent Events (SSE)
+ * over fetch() so JWT and guest session headers are sent securely,
+ * with automatic fallback to REST polling if streaming disconnects.
  */
 export function useRunStream(runId, { enabled = true, onComplete = null } = {}) {
   const [data, setData] = useState(null);
   const [error, setError] = useState(null);
   const [isStreaming, setIsStreaming] = useState(false);
+
   const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+
+  const abortControllerRef = useRef(null);
+  const pollingIntervalRef = useRef(null);
+
+  const refresh = useCallback(async () => {
+    if (!runId) return null;
+    const latest = await getRunStatus(runId);
+    setData(latest);
+    return latest;
+  }, [runId]);
 
   useEffect(() => {
-    onCompleteRef.current = onComplete;
-  }, [onComplete]);
+    if (!runId || !enabled) {
+      return undefined;
+    }
 
-  useEffect(() => {
-    if (!runId || !enabled) return undefined;
-
-    const controller = new AbortController();
-    let stopped = false;
-    let finished = false;
-    let pollingTimer = null;
-
+    let cancelled = false;
     setIsStreaming(true);
     setError(null);
 
-    const finish = (finalData) => {
-      if (stopped || finished) return;
-      finished = true;
-      setData(finalData);
-      setIsStreaming(false);
-      if (pollingTimer) {
-        clearInterval(pollingTimer);
-        pollingTimer = null;
+    function stopPolling() {
+      if (pollingIntervalRef.current) {
+        clearInterval(pollingIntervalRef.current);
+        pollingIntervalRef.current = null;
       }
-      controller.abort();
-      onCompleteRef.current?.(finalData);
-    };
+    }
 
-    const applyStatus = (payload) => {
-      setData(payload);
-      if (TERMINAL_STATUSES.has(payload?.status)) finish(payload);
-    };
+    function startPollingFallback() {
+      if (cancelled || pollingIntervalRef.current) return;
 
-    const pollOnce = async () => {
-      try {
-        const snapshot = await getRunStatus(runId);
-        if (!stopped && !finished) applyStatus(snapshot);
-      } catch (err) {
-        if (!stopped && !finished) setError(err.message || 'Unable to refresh repair status.');
-      }
-    };
-
-    const startPollingFallback = () => {
-      if (stopped || finished || pollingTimer) return;
-      setIsStreaming(true);
-      pollingTimer = setInterval(pollOnce, 2000);
-      pollOnce();
-    };
-
-    const processFrame = async (frame) => {
-      let eventName = 'message';
-      const dataLines = [];
-
-      for (const line of frame.split('\n')) {
-        if (!line || line.startsWith(':')) continue;
-        if (line.startsWith('event:')) eventName = line.slice(6).trim();
-        if (line.startsWith('data:')) dataLines.push(line.slice(5).trimStart());
-      }
-
-      if (!dataLines.length) return;
-      const rawData = dataLines.join('\n');
-
-      if (eventName === 'error') {
-        let message = 'Repair stream returned an error.';
+      pollingIntervalRef.current = setInterval(async () => {
+        if (cancelled) return;
         try {
-          message = JSON.parse(rawData).error || message;
-        } catch {
-          // Keep the safe fallback message for malformed server events.
+          const status = await getRunStatus(runId);
+          if (cancelled) return;
+          setData(status);
+          setError(null);
+
+          if (TERMINAL_STATUSES.includes(status.status)) {
+            stopPolling();
+            setIsStreaming(false);
+            onCompleteRef.current?.(status);
+          }
+        } catch (err) {
+          if (cancelled) return;
+          setError(err.message || 'Failed to poll run status');
+          if (err.status === 403 || err.status === 404) {
+            stopPolling();
+            setIsStreaming(false);
+          }
         }
-        throw new Error(message);
-      }
+      }, 2000);
+    }
 
-      if (eventName === 'complete') {
-        const finalSnapshot = await getRunStatus(runId);
-        finish(finalSnapshot);
-        return;
-      }
-
-      if (eventName === 'status' || eventName === 'message') {
-        applyStatus(JSON.parse(rawData));
-      }
-    };
-
-    const connect = async () => {
+    async function connectStream() {
+      let alreadyTerminal = false;
       try {
-        const response = await fetch(
-          getApiBaseUrl() + '/api/runs/' + encodeURIComponent(runId) + '/stream',
-          {
-            method: 'GET',
-            headers: {
-              ...getAuthHeaders(),
-              Accept: 'text/event-stream',
-            },
-            cache: 'no-store',
-            signal: controller.signal,
-          }
-        );
-
-        if (!response.ok) {
-          const streamError = new Error('Repair stream request failed (' + response.status + ').');
-          streamError.status = response.status;
-          throw streamError;
+        const initialData = await getRunStatus(runId);
+        if (cancelled) return;
+        setData(initialData);
+        if (TERMINAL_STATUSES.includes(initialData.status)) {
+          alreadyTerminal = true;
+          setIsStreaming(false);
+          onCompleteRef.current?.(initialData);
+          return;
         }
-        if (!response.body) {
-          throw new Error('Streaming is not supported by this browser connection.');
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        while (!stopped && !finished) {
-          const { value, done } = await reader.read();
-          if (done) break;
-
-          buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
-          let boundary = buffer.indexOf('\n\n');
-
-          while (boundary !== -1 && !stopped && !finished) {
-            const frame = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            await processFrame(frame);
-            boundary = buffer.indexOf('\n\n');
-          }
-        }
-
-        if (!stopped && !finished) startPollingFallback();
       } catch (err) {
-        if (stopped || err.name === 'AbortError') return;
-
-        if ([401, 403, 404].includes(err.status)) {
+        if (cancelled) return;
+        if (err.status === 403 || err.status === 404) {
           setError(err.message);
           setIsStreaming(false);
           return;
         }
+        console.warn('[SSE] Initial status check failed, trying stream:', err);
+      }
 
-        setError(err.message || 'Live updates disconnected; switching to polling.');
+      if (alreadyTerminal || cancelled) return;
+
+      const base = import.meta.env.VITE_BACKEND_URL || '';
+      const streamUrl = `${base}/api/runs/${encodeURIComponent(runId)}/stream`;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
+      try {
+        const response = await fetch(streamUrl, {
+          method: 'GET',
+          headers: {
+            Accept: 'text/event-stream',
+            ...getAuthHeaders(),
+          },
+          signal: controller.signal,
+        });
+
+        if (!response.ok) {
+          if (response.status === 403 || response.status === 404) {
+            setError(`Stream rejected (${response.status})`);
+            setIsStreaming(false);
+            return;
+          }
+          throw new Error(`Stream failed with HTTP ${response.status}`);
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+          startPollingFallback();
+          return;
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        const handleEventBlock = (block) => {
+          const lines = block.split(/\r?\n/);
+          let eventType = 'message';
+          const dataLines = [];
+
+          for (const line of lines) {
+            if (!line || line.startsWith(':')) continue;
+            if (line.startsWith('event:')) {
+              eventType = line.slice(6).trim();
+            } else if (line.startsWith('data:')) {
+              dataLines.push(line.slice(5).trimStart());
+            }
+          }
+
+          if (dataLines.length === 0) return;
+          const rawData = dataLines.join('\n');
+
+          if (eventType === 'status') {
+            try {
+              const payload = JSON.parse(rawData);
+              setData(payload);
+              setError(null);
+              if (TERMINAL_STATUSES.includes(payload.status)) {
+                setIsStreaming(false);
+                controller.abort();
+                onCompleteRef.current?.(payload);
+              }
+            } catch (parseErr) {
+              console.error('[SSE] Failed to parse status payload:', parseErr);
+            }
+          } else if (eventType === 'complete') {
+            setIsStreaming(false);
+            controller.abort();
+            getRunStatus(runId)
+              .then((finalStatus) => {
+                if (cancelled) return;
+                setData(finalStatus);
+                onCompleteRef.current?.(finalStatus);
+              })
+              .catch(() => {});
+          } else if (eventType === 'error') {
+            try {
+              const errPayload = JSON.parse(rawData);
+              setError(errPayload.error || 'SSE stream error');
+            } catch {
+              setError('SSE stream error');
+            }
+            setIsStreaming(false);
+            controller.abort();
+          }
+        };
+
+        while (!cancelled) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          const blocks = buffer.split(/\r?\n\r?\n/);
+          buffer = blocks.pop() || '';
+          for (const block of blocks) {
+            handleEventBlock(block);
+          }
+        }
+
+        if (!cancelled && !controller.signal.aborted) {
+          startPollingFallback();
+        }
+      } catch (err) {
+        if (cancelled || err.name === 'AbortError') return;
+        console.warn('[SSE] Stream disconnected, switching to polling fallback:', err);
         startPollingFallback();
       }
+    }
+
+    connectStream();
+
+    return () => {
+      cancelled = true;
+      if (abortControllerRef.current) {
+        abortControllerRef.current.abort();
+        abortControllerRef.current = null;
+      }
+      stopPolling();
+      setIsStreaming(false);
     };
 
     connect();
@@ -167,12 +232,6 @@ export function useRunStream(runId, { enabled = true, onComplete = null } = {}) 
       if (pollingTimer) clearInterval(pollingTimer);
     };
   }, [runId, enabled]);
-
-  const refresh = useCallback(async () => {
-    const snapshot = await getRunStatus(runId);
-    setData(snapshot);
-    return snapshot;
-  }, [runId]);
 
   return { data, error, isStreaming, refresh };
 }

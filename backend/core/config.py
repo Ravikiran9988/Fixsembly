@@ -62,6 +62,10 @@ class Settings(BaseSettings):
         default="your_openai_api_key_here",
         description="API key for OpenAI-compatible hosted provider",
     )
+    groq_api_key: str = Field(
+        default="",
+        description="Optional Groq API key (used directly or as fallback for OPENAI_API_KEY)",
+    )
     openai_base_url: str = Field(
         default="https://api.groq.com/openai/v1",
         description="Base URL for OpenAI-compatible REST endpoint (Groq)",
@@ -113,9 +117,22 @@ class Settings(BaseSettings):
 
     # Execution / Sandbox
     workspace_base_dir: str = "./workspaces"
+    workspace_ttl_hours: float = Field(
+        default=24.0,
+        ge=0.0,
+        description="Hours before inactive on-disk run workspaces are reclaimed (0 disables TTL)",
+    )
+    workspace_cleanup_interval_minutes: int = Field(
+        default=60,
+        ge=0,
+        description="Background sweep interval in minutes for expired workspaces (0 disables loop)",
+    )
     max_iterations: int = 5
     execution_timeout_seconds: int = 120
     pytest_timeout_seconds: int = 60
+    dependency_isolation_enabled: bool = True
+    dependency_install_timeout_seconds: int = 120
+    dependency_wheelhouse_dir: str = ""
     use_docker_sandbox: bool = False
     docker_image: str = "fixsembly-pytest-sandbox:latest"
     execution_backend: Literal["local", "docker"] = "local"
@@ -143,15 +160,32 @@ class Settings(BaseSettings):
             os.environ.get("ENV", ""),
             os.environ.get("ENVIRONMENT", ""),
         )
-        return any(value.lower() in {"production", "prod"} for value in configured)
+        return any(str(value).strip().lower() in {"production", "prod"} for value in configured)
+
+    @staticmethod
+    def is_placeholder_api_key(value: str | None) -> bool:
+        clean = (value or "").strip()
+        if not clean:
+            return True
+        lowered = clean.lower()
+        return lowered.startswith("your_") or "placeholder" in lowered
+
+    def effective_openai_api_key(self) -> str:
+        """Resolve a real API key across GROQ_API_KEY and OPENAI_API_KEY."""
+        if self.llm_provider.strip().lower() == "groq":
+            for key in (self.groq_api_key, self.openai_api_key):
+                if key and not self.is_placeholder_api_key(key):
+                    return key.strip()
+            return (self.groq_api_key or self.openai_api_key).strip()
+        return self.openai_api_key.strip()
 
     def validate_production_llm_config(self) -> None:
         """Validate production hosted-provider configuration without pinning a model."""
         errors = []
         provider_clean = self.llm_provider.lower()
-        if provider_clean not in ("openai_compatible", "openai", "hosted"):
+        if provider_clean not in ("openai_compatible", "openai", "hosted", "groq"):
             errors.append(
-                f"LLM_PROVIDER must be 'openai_compatible', got {self.llm_provider!r}"
+                f"LLM_PROVIDER must be 'groq' or 'openai_compatible', got {self.llm_provider!r}"
             )
 
         base_clean = self.openai_base_url.rstrip("/")
@@ -161,14 +195,15 @@ class Settings(BaseSettings):
         if not self.openai_model.strip():
             errors.append("OPENAI_MODEL must not be empty")
 
-        if (
-            not self.openai_api_key
-            or self.openai_api_key == "your_openai_api_key_here"
-            or "placeholder" in self.openai_api_key.lower()
-        ):
+        effective_key = (
+            self.effective_openai_api_key()
+            if provider_clean == "groq"
+            else self.openai_api_key
+        )
+        if self.is_placeholder_api_key(effective_key):
             errors.append(
                 "OPENAI_API_KEY is missing or invalid placeholder. "
-                "A valid hosted-provider API key is required."
+                "Set OPENAI_API_KEY or GROQ_API_KEY to a valid hosted-provider API key."
             )
 
         for field_name, model_name in (

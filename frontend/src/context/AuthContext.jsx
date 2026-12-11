@@ -3,22 +3,24 @@ import { getCurrentUser, loginUser, registerUser, persistGuestIdentity } from '.
 
 const AuthContext = createContext(null);
 
+function createSecureGuestSessionId() {
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error('Secure guest sessions require browser cryptographic randomness.');
+  }
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem('fixsembly_auth_token'));
   const [guestName, setGuestName] = useState(() => localStorage.getItem('fixsembly_guest_name') || '');
   const [guestSessionId, setGuestSessionId] = useState(() => {
     let sid = localStorage.getItem('fixsembly_guest_session_id');
-    if (!sid) {
-      // Use an unpredictable browser-generated UUID for guest ownership.
-      // The timestamp/random fallback is only for older browsers without Web Crypto.
-      sid = typeof globalThis.crypto?.randomUUID === 'function'
-        ? globalThis.crypto.randomUUID()
-        : 'guest-' + Date.now().toString(36) + '-' +
-          Array.from(
-            (globalThis.crypto?.getRandomValues?.(new Uint8Array(16))) || new Uint8Array(16).map(() => Math.floor(Math.random() * 256)),
-            (byte) => byte.toString(16).padStart(2, '0')
-          ).join('');
+    if (!sid || sid.length < 32) {
+      // Rotate weak legacy IDs created by older releases.
+      sid = createSecureGuestSessionId();
       localStorage.setItem('fixsembly_guest_session_id', sid);
     }
     return sid;

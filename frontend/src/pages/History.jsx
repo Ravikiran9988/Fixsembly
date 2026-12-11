@@ -1,118 +1,154 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useState, useEffect, useCallback } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   History as HistoryIcon,
-  CheckCircle2,
-  XCircle,
-  AlertTriangle,
   ArrowRight,
   Download,
   Filter,
   RefreshCw,
+  RotateCcw,
+  Trash2,
 } from 'lucide-react';
-import { listHistoryRuns, downloadRunZip } from '../api/runs';
+import { listRuns, listHistoryRuns, retryRun, deleteRun } from '../api/runs';
+import { useAuth } from '../context/AuthContext';
+import { useToast } from '../context/ToastContext';
+import { getRunStatusMeta, formatDuration, triggerRunDownload } from '../utils/runStatus';
+
+const FILTERS = [
+  { value: 'all', label: 'All' },
+  { value: 'passed', label: 'Passed' },
+  { value: 'partially_repaired', label: 'Partial' },
+  { value: 'failed', label: 'Failed' },
+  { value: 'reviewer_rejected', label: 'Rejected' },
+  { value: 'stalled', label: 'Stalled' },
+  { value: 'test_error', label: 'Test Error' },
+  { value: 'timeout', label: 'Timeout' },
+  { value: 'cancelled', label: 'Cancelled' },
+];
 
 export default function History() {
+  const navigate = useNavigate();
+  const { token, guestSessionId } = useAuth();
+  const toast = useToast();
   const [runs, setRuns] = useState([]);
   const [filterStatus, setFilterStatus] = useState('all');
   const [isLoading, setIsLoading] = useState(true);
+  const [retryingRunId, setRetryingRunId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingRunId, setDeletingRunId] = useState(null);
 
-  const fetchRuns = async () => {
+  const fetchRuns = useCallback(async () => {
     setIsLoading(true);
     try {
-      const data = await listHistoryRuns(
-        filterStatus === 'all' ? null : filterStatus,
-        50,
-        0
-      );
+      const data =
+        filterStatus === 'all'
+          ? await listRuns(50, 0)
+          : await listHistoryRuns(filterStatus);
       setRuns(data || []);
     } catch (err) {
       console.error('Failed to load history:', err);
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [filterStatus, token, guestSessionId]);
 
   useEffect(() => {
     fetchRuns();
-  }, [filterStatus]);
+  }, [fetchRuns]);
 
   const handleDownload = async (e, runId) => {
     e.stopPropagation();
     try {
-      const blob = await downloadRunZip(runId);
-      const objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = objectUrl;
-      link.download = `fixsembly-repaired-${runId.slice(0, 8)}.zip`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+      await triggerRunDownload(runId);
     } catch (err) {
-      console.error('Failed to download repaired project:', err);
-      window.alert(err.message || 'Unable to download this repair archive.');
+      toast.error('Download failed: ' + (err.message || 'Unable to export ZIP'));
+    }
+  };
+
+  const handleRetry = async (e, runId) => {
+    e.stopPropagation();
+    if (retryingRunId) return;
+    setRetryingRunId(runId);
+    try {
+      const created = await retryRun(runId);
+      toast.success('Fresh isolated retry run launched');
+      navigate(`/repair/${created.run_id}`);
+    } catch (err) {
+      toast.error('Retry failed: ' + (err.message || 'Unable to relaunch run'));
+      setRetryingRunId(null);
+    }
+  };
+
+  const handleDelete = async (e, runId) => {
+    e.stopPropagation();
+    if (deletingRunId) return;
+    setDeletingRunId(runId);
+    try {
+      await deleteRun(runId);
+      setRuns((prev) => prev.filter((item) => item.run_id !== runId));
+      setConfirmDeleteId(null);
+      toast.success('Repair run and workspace deleted');
+    } catch (err) {
+      toast.error('Delete failed: ' + (err.message || 'Unable to delete run'));
+    } finally {
+      setDeletingRunId(null);
     }
   };
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
+    <div className="max-w-6xl mx-auto space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100 flex items-center gap-2">
+          <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-50 flex items-center gap-2.5">
             <HistoryIcon className="h-5 w-5 text-brand-600 dark:text-brand-400" />
             <span>Repair History & Run Logs</span>
-          </h2>
-          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1">
-            Historical audit logs of previous multi-agent repair executions.
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 mt-1">
+            Historical audit log of previous multi-agent repair executions.
           </p>
         </div>
 
         <button
+          type="button"
           onClick={fetchRuns}
           disabled={isLoading}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-mono text-slate-700 dark:text-slate-300 shadow-sm transition"
+          className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0f172a] hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-sans font-medium text-slate-700 dark:text-slate-200 transition disabled:opacity-60"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} />
           <span>Refresh Logs</span>
         </button>
       </div>
 
-      {/* Filter Tabs */}
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-mono text-slate-500 flex items-center gap-1 mr-1">
-          <Filter className="h-3 w-3" /> Filter:
+        <span className="text-xs font-sans text-slate-600 dark:text-slate-400 inline-flex items-center gap-1 mr-1">
+          <Filter className="h-3.5 w-3.5" /> Filter:
         </span>
         <div className="flex flex-wrap gap-1.5">
-          {[
-            { value: 'all', label: 'ALL' },
-            { value: 'passed', label: 'PASSED' },
-            { value: 'failed', label: 'FAILED' },
-            { value: 'stalled', label: 'STALLED' },
-            { value: 'test_error', label: 'TEST ERROR' },
-            { value: 'cancelled', label: 'CANCELLED' },
-          ].map(({ value, label }) => (
-            <button
-              key={value}
-              onClick={() => setFilterStatus(value)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-mono font-medium transition border ${
-                filterStatus === value
-                  ? 'bg-brand-600 text-white border-brand-500 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 shadow-sm'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          {FILTERS.map(({ value, label }) => {
+            const active = filterStatus === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilterStatus(value)}
+                className={`px-3 py-1.5 rounded-md text-xs font-sans font-medium transition border ${
+                  active
+                    ? 'bg-brand-600 text-white border-brand-600 font-semibold'
+                    : 'bg-white dark:bg-[#0f172a] border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Runs Table */}
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900/40 overflow-hidden shadow-sm backdrop-blur-sm">
+      <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-100/80 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 uppercase font-mono text-[10px]">
+            <thead className="bg-slate-50 dark:bg-[#0b111e] border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 uppercase font-mono text-[10px]">
               <tr>
                 <th className="px-4 py-3">Run ID</th>
                 <th className="px-4 py-3">Project</th>
@@ -123,73 +159,107 @@ export default function History() {
                 <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono text-slate-700 dark:text-slate-300">
+            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-mono text-slate-700 dark:text-slate-300 tabular-nums">
               {runs.length === 0 ? (
                 <tr>
-                  <td colSpan="7" className="text-center py-10 text-slate-500 font-sans">
+                  <td colSpan="7" className="text-center py-10 px-4 text-slate-600 dark:text-slate-300 font-sans">
                     {isLoading ? 'Loading historical runs...' : 'No runs match the selected filter.'}
                   </td>
                 </tr>
               ) : (
                 runs.map((r) => {
-                  const isPass = r.status === 'passed' || r.status === 'already_passing';
-                  const isFail =
-                    r.status === 'failed' ||
-                    r.status === 'error' ||
-                    r.status === 'cancelled' ||
-                    r.status === 'test_error' ||
-                    r.status === 'timeout';
-                  const isWarn =
-                    r.status === 'stalled' ||
-                    r.status === 'partially_repaired' ||
-                    r.status === 'reviewer_rejected';
+                  const statusMeta = getRunStatusMeta(r.status);
+                  const isPass = statusMeta.category === 'pass';
 
                   return (
-                    <tr key={r.run_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition">
+                    <tr key={r.run_id} className="hover:bg-slate-50 dark:hover:bg-slate-800/35 transition">
                       <td className="px-4 py-3 font-semibold text-brand-600 dark:text-brand-400">
                         {r.run_id.slice(0, 8)}
                       </td>
-                      <td className="px-4 py-3 font-sans font-medium text-slate-900 dark:text-slate-200">
+                      <td className="px-4 py-3 font-sans font-medium text-slate-900 dark:text-slate-100">
                         {r.project_name || 'Project'}
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] uppercase font-semibold border ${
-                            isPass
-                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
-                              : isFail
-                              ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20'
-                              : isWarn
-                              ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
-                              : 'bg-brand-500/10 text-brand-600 dark:text-brand-400 border-brand-500/20'
-                          }`}
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded border text-[10px] uppercase font-semibold ${statusMeta.badgeClass}`}
                         >
-                          {r.status}
+                          <span className={`h-1.5 w-1.5 rounded-full ${statusMeta.dotClass}`} aria-hidden="true" />
+                          {statusMeta.label}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
                         {r.current_iteration} / {r.max_iterations}
                       </td>
-                      <td className="px-4 py-3 font-sans text-xs text-slate-600 dark:text-slate-400 max-w-xs truncate">
-                        {r.final_summary || 'Diagnosis in progress...'}
+                      <td className="px-4 py-3 font-sans text-xs text-slate-600 dark:text-slate-300 max-w-xs truncate">
+                        {r.final_summary || 'Diagnosis recorded in studio'}
                       </td>
                       <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
-                        {r.duration ? `${Math.round(r.duration)}s` : '-'}
+                        {formatDuration(r.duration)}
                       </td>
                       <td className="px-4 py-3 text-right">
-                        <div className="flex items-center justify-end gap-2">
+                        <div className="flex items-center justify-end gap-3">
                           {isPass && (
                             <button
+                              type="button"
                               onClick={(e) => handleDownload(e, r.run_id)}
-                              className="text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition"
+                              className="p-1 text-slate-500 hover:text-emerald-600 dark:text-slate-300 dark:hover:text-emerald-400 transition"
                               title="Download verified zip"
+                              aria-label={`Download verified zip for run ${r.run_id.slice(0, 8)}`}
                             >
                               <Download className="h-3.5 w-3.5" />
                             </button>
                           )}
+                          {!isPass && statusMeta.category !== 'active' && (
+                            <button
+                              type="button"
+                              onClick={(e) => handleRetry(e, r.run_id)}
+                              disabled={retryingRunId === r.run_id}
+                              className="p-1 text-slate-500 hover:text-brand-600 dark:text-slate-300 dark:hover:text-brand-400 transition disabled:opacity-50"
+                              title="Retry run from clean baseline"
+                              aria-label={`Retry run ${r.run_id.slice(0, 8)}`}
+                            >
+                              <RotateCcw className={`h-3.5 w-3.5 ${retryingRunId === r.run_id ? 'animate-spin' : ''}`} />
+                            </button>
+                          )}
+                          {statusMeta.category !== 'active' &&
+                            (confirmDeleteId === r.run_id ? (
+                              <span className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDelete(e, r.run_id)}
+                                  disabled={deletingRunId === r.run_id}
+                                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-sans font-semibold transition disabled:opacity-50"
+                                >
+                                  {deletingRunId === r.run_id ? '...' : 'Confirm'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[10px] font-sans text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                                >
+                                  Cancel
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteId(r.run_id);
+                                }}
+                                className="p-1 text-slate-500 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 transition"
+                                title="Delete run and workspace"
+                                aria-label={`Delete run ${r.run_id.slice(0, 8)}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            ))}
                           <Link
                             to={`/repair/${r.run_id}`}
-                            className="text-xs font-sans text-brand-600 dark:text-brand-400 hover:text-brand-500 dark:hover:text-brand-300 font-medium inline-flex items-center gap-1"
+                            className="text-xs font-sans text-brand-600 dark:text-brand-400 hover:underline font-semibold inline-flex items-center gap-1"
                           >
                             <span>Studio</span>
                             <ArrowRight className="h-3 w-3" />

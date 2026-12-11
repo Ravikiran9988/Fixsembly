@@ -40,11 +40,14 @@ class ReviewerAgent:
         run_id: str | None = None,
         db: Session | None = None,
         git_diff: GitDiff | None = None,
+        emit_lifecycle_events: bool = True,
+        custom_instructions: str | None = None,
     ) -> ReviewResult:
         """
         Inspect git diff and test results, returning a validated ReviewResult.
         """
-        _emit_agent_event(db, run_id, "reviewer", "REVIEWER_STARTED")
+        if emit_lifecycle_events:
+            _emit_agent_event(db, run_id, "reviewer", "REVIEWER_STARTED")
         logger.info("ReviewerAgent starting review for workspace %s", workspace.workspace_id)
 
         # Step 1: Read-only tool call to get Git diff (reuse if provided)
@@ -62,6 +65,7 @@ class ReviewerAgent:
             coder_explanation=coder_explanation,
             initial_test_result=initial_test_result,
             new_test_result=new_test_result,
+            custom_instructions=custom_instructions,
         )
         prompt = TASK_PROMPT_TEMPLATE.format(context=context)
 
@@ -72,14 +76,15 @@ class ReviewerAgent:
                 system_prompt=SYSTEM_PROMPT,
                 max_tokens=settings.reviewer_max_tokens,
             )
-            _emit_agent_event(
-                db, run_id, "reviewer", "REVIEWER_COMPLETED",
-                {
-                    "approved": review_res.approved,
-                    "root_cause_fixed": review_res.root_cause_fixed,
-                    "regression_risk": review_res.regression_risk,
-                }
-            )
+            if emit_lifecycle_events:
+                _emit_agent_event(
+                    db, run_id, "reviewer", "REVIEWER_COMPLETED",
+                    {
+                        "approved": review_res.approved,
+                        "root_cause_fixed": review_res.root_cause_fixed,
+                        "regression_risk": review_res.regression_risk,
+                    }
+                )
             logger.info("ReviewerAgent completed. Approved: %s", review_res.approved)
             return review_res
 

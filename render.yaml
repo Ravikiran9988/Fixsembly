@@ -1,12 +1,13 @@
 services:
-  # ── Fixsembly V2 API Backend ────────────────────────────────────────────────
+  # Public API and account service. Uploaded-code repair remains fail-closed
+  # until a separately isolated execution worker is deployed.
   - type: web
     name: fixsembly-backend
     env: python
     region: oregon
     plan: standard
     buildCommand: "pip install --upgrade pip && pip install -r requirements.txt"
-    startCommand: "uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 2"
+    startCommand: "uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1"
     healthCheckPath: /health
     disk:
       name: fixsembly-workspaces
@@ -40,9 +41,10 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: "https://fixsembly.com,https://www.fixsembly.com,http://localhost:5173"
+        value: "https://fixsembly.com,https://www.fixsembly.com,https://fixsembly-frontend.onrender.com,http://localhost:5173"
 
-  # ── Fixsembly V2 React Frontend (Static Site) ───────────────────────────────
+  # React SPA. VITE_BACKEND_URL is embedded at build time and consumed by
+  # frontend/src/api/client.js; the host is normalized to an HTTPS origin.
   - type: web
     name: fixsembly-frontend
     env: static

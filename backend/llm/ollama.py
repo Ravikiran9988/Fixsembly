@@ -34,6 +34,7 @@ class OllamaLLMProvider(BaseLLMProvider):
         self.base_url = (base_url or settings.ollama_base_url).rstrip("/")
         self.model = model or settings.ollama_model
         self.timeout = timeout or settings.llm_timeout_seconds
+        self.last_usage: dict[str, int] = {}
 
     @property
     def provider_name(self) -> str:
@@ -70,9 +71,11 @@ class OllamaLLMProvider(BaseLLMProvider):
             payload["system"] = system_prompt
 
         try:
+            self.last_usage = {}
             resp = requests.post(url, json=payload, timeout=self.timeout)
             resp.raise_for_status()
             data = resp.json()
+            self._capture_usage(data)
             return data.get("response", "")
         except Exception as exc:
             logger.error("Ollama generate error: %s", exc)
@@ -116,9 +119,12 @@ class OllamaLLMProvider(BaseLLMProvider):
         }
 
         try:
+            self.last_usage = {}
             resp = requests.post(url, json=payload, timeout=self.timeout)
             resp.raise_for_status()
-            raw_text = resp.json().get("response", "")
+            data = resp.json()
+            self._capture_usage(data)
+            raw_text = data.get("response", "")
 
             # Clean potential markdown wrapping
             cleaned = _clean_json_str(raw_text)
@@ -134,6 +140,20 @@ class OllamaLLMProvider(BaseLLMProvider):
         except Exception as exc:
             logger.error("Ollama structured generate error: %s", exc)
             raise LLMProviderError(f"Ollama structured generation failed: {exc}") from exc
+
+    def _capture_usage(self, data: dict[str, Any]) -> None:
+        if not isinstance(data, dict):
+            return
+        p_raw = data.get("prompt_eval_count")
+        c_raw = data.get("eval_count")
+        if isinstance(p_raw, int | float) or isinstance(c_raw, int | float):
+            p_t = int(p_raw or 0)
+            c_t = int(c_raw or 0)
+            self.last_usage = {
+                "prompt_tokens": p_t,
+                "completion_tokens": c_t,
+                "total_tokens": p_t + c_t,
+            }
 
 
 def _clean_json_str(text: str) -> str:

@@ -2,9 +2,9 @@ name: CI Test & Quality Suite
 
 on:
   push:
-    branches: [main, master, dev]
+    branches: [main, master, dev, v2-development, "fix/**"]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, v2-development]
 
 permissions:
   contents: read
@@ -66,7 +66,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Build React Frontend
+      - name: Test and build React Frontend
         run: |
           cd frontend
           npm ci

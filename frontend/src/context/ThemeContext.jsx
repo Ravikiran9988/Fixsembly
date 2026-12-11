@@ -24,7 +24,11 @@ function getInitialTheme() {
 }
 
 export function ThemeProvider({ children }) {
-  const [theme, setTheme] = useState(getInitialTheme);
+  const [theme, setTheme] = useState(() => {
+    const queryTheme = new URLSearchParams(window.location.search).get('theme');
+    if (queryTheme === 'light' || queryTheme === 'dark') return queryTheme;
+    return localStorage.getItem('fixsembly_theme') || 'dark';
+  });
 
   useEffect(() => {
     const root = document.documentElement;
@@ -37,12 +41,9 @@ export function ThemeProvider({ children }) {
       root.classList.add('light');
       root.style.colorScheme = 'light';
     }
-
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-      localStorage.setItem(THEME_VERSION_STORAGE_KEY, THEME_VERSION);
-    } catch {
-      // Theme still works for the current session when storage is unavailable.
+    const queryTheme = new URLSearchParams(window.location.search).get('theme');
+    if (!queryTheme) {
+      localStorage.setItem('fixsembly_theme', theme);
     }
   }, [theme]);
 

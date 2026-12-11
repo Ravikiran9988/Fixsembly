@@ -11,17 +11,19 @@ from datetime import datetime, timedelta, timezone
 import bcrypt
 from jose import JWTError, jwt
 
+from backend.core.config import settings
+
 # A predictable fallback secret is unsafe for a deployed authentication service.
 # Keep local development convenient, but fail closed when production is enabled.
 _DEFAULT_DEV_SECRET = "fixsembly-development-only-secret"
 _SECRET_ENV = os.getenv("JWT_SECRET") or os.getenv("SECRET_KEY")
-_ENVIRONMENT = os.getenv("ENVIRONMENT", "development").strip().lower()
+_IS_PRODUCTION = settings.is_production
 
-if _ENVIRONMENT in {"production", "prod"}:
-    if not _SECRET_ENV or _SECRET_ENV == _DEFAULT_DEV_SECRET:
+if _IS_PRODUCTION:
+    if not _SECRET_ENV or _SECRET_ENV == _DEFAULT_DEV_SECRET or len(_SECRET_ENV) < 32:
         raise RuntimeError(
-            "JWT_SECRET (or SECRET_KEY) must be configured with a strong, "
-            "unique value when ENVIRONMENT=production."
+            "JWT_SECRET (or SECRET_KEY) must be a unique value of at least 32 "
+            "characters when ENV or ENVIRONMENT is production."
         )
     SECRET_KEY = _SECRET_ENV
 else:

@@ -131,7 +131,6 @@ def get_optional_current_user(
     """Return None only when no credentials are supplied; reject invalid credentials."""
     if not authorization:
         return None
-
     # Never downgrade an invalid or expired bearer token into an anonymous guest.
     return get_current_user(authorization=authorization, db=db)
 

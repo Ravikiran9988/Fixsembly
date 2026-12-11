@@ -20,10 +20,10 @@ import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
-from starlette.responses import StreamingResponse
+from starlette.responses import Response, StreamingResponse
 
 from backend.api.auth import get_optional_current_user
 from backend.core.config import settings
@@ -32,7 +32,9 @@ from backend.database.models import Event, Iteration, Project, Run, User
 from backend.database.persistence import upsert_iteration
 from backend.database.session import SessionLocal, get_db
 from backend.execution import get_execution_backend
-from backend.execution.workspace import WorkspaceError, WorkspaceManager
+from backend.execution.dependencies import get_workspace_dependency_status
+from backend.execution.factory import UnsafeLocalExecutionError
+from backend.execution.workspace import WorkspaceError, WorkspaceManager, cleanup_workspace_path
 from backend.graph.graph import run_repair_workflow
 from backend.llm.factory import get_llm_provider
 from backend.tools.pytest_runner import TestResult
@@ -106,6 +108,20 @@ router = APIRouter(prefix=f"{settings.api_prefix}/runs", tags=["runs"])
 class RunCreateRequest(BaseModel):
     project_id: str = Field(description="ID of an uploaded project")
     max_iterations: int = Field(default=5, ge=1, le=10)
+    custom_instructions: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="Optional user hints or constraints for the repair agents",
+    )
+
+
+class RunRetryRequest(BaseModel):
+    max_iterations: int | None = Field(default=None, ge=1, le=10)
+    custom_instructions: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="Optional updated hints or constraints for retry",
+    )
 
 
 class RunResponse(BaseModel):
@@ -118,6 +134,7 @@ class RunResponse(BaseModel):
     started_at: str | None = None
     finished_at: str | None = None
     final_summary: str | None = None
+    custom_instructions: str | None = None
     initial_test_results: dict | None = None
 
 
@@ -140,6 +157,8 @@ class IterationSchema(BaseModel):
     tests_failed: int | None = None
     approved: bool | None = None
     duration_seconds: float | None = None
+    stage_timings: dict | None = None
+    token_usage: dict | None = None
     test_results: dict | None = None
     architecture_plan: dict | None = None
     code_changes: list | dict | None = None
@@ -164,6 +183,8 @@ class RunResultsResponse(BaseModel):
     total_iterations: int | None = None
     duration: float | None = None
     termination_reason: str | None = None
+    token_usage: dict | None = None
+    dependencies: dict | None = None
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -208,13 +229,46 @@ def _get_run_or_404(run_id: str, db: Session) -> Run:
 
 
 def _check_run_access(run: Run, current_user: User | None) -> None:
-    """Enforce ownership for authenticated users; guests are checked by middleware."""
+    """Enforce exact ownership for authenticated users; guests are checked by middleware."""
     if current_user is not None and not current_user.is_superuser:
         if run.user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to access this repair run",
             )
+
+
+def _aggregate_run_token_usage(iterations: list[Iteration]) -> dict[str, int] | None:
+    """Sum token usage across all recorded iterations for a run."""
+    prompt_t = 0
+    completion_t = 0
+    total_t = 0
+    found = False
+    for it in iterations:
+        tu = it.token_usage
+        if not isinstance(tu, dict) or not tu:
+            continue
+        tot = tu.get("total")
+        if isinstance(tot, dict):
+            found = True
+            prompt_t += int(tot.get("prompt_tokens", 0) or 0)
+            completion_t += int(tot.get("completion_tokens", 0) or 0)
+            total_t += int(tot.get("total_tokens", 0) or 0)
+        else:
+            for k, v in tu.items():
+                if k == "total" or not isinstance(v, dict):
+                    continue
+                found = True
+                prompt_t += int(v.get("prompt_tokens", 0) or 0)
+                completion_t += int(v.get("completion_tokens", 0) or 0)
+                total_t += int(v.get("total_tokens", 0) or 0)
+    if not found:
+        return None
+    return {
+        "prompt_tokens": prompt_t,
+        "completion_tokens": completion_t,
+        "total_tokens": total_t or (prompt_t + completion_t),
+    }
 
 
 def _emit_event(
@@ -238,57 +292,94 @@ def _emit_event(
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
-@router.post(
-    "",
-    response_model=RunResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Start a repair run for an uploaded project",
-)
-def create_run(
-    body: RunCreateRequest,
-    db: Session = Depends(get_db),
-    current_user: User | None = Depends(get_optional_current_user),
-) -> RunResponse:
-    """
-    Create a repair run and execute the initial pytest pass.
-
-    Phase 2: runs the test suite only.
-    Phase 4 will wire this into the full LangGraph repair loop.
-    """
-    # ── Validate project exists ───────────────────────────────────────────────
-    project = db.get(Project, body.project_id)
-    if not project:
-        raise HTTPException(
-            status_code=404,
-            detail=f"Project {body.project_id!r} not found. Upload it first.",
-        )
-    if current_user is not None and not current_user.is_superuser:
-        if project.user_id != current_user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to start a repair for this project.",
+def _clone_clean_project_for_retry(
+    original_project: Project,
+    user_id: str | None,
+    guest_id: str | None,
+    db: Session,
+) -> Project:
+    """Create a fresh isolated Project workspace from the original baseline archive."""
+    archive_bytes = original_project.archive_data
+    if not archive_bytes:
+        try:
+            old_ws = WorkspaceManager.from_id(
+                _workspace_id_from_project(original_project),
+                base_dir=settings.workspace_path,
             )
+            proj_root = old_ws.get_project_path().resolve()
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for p in sorted(proj_root.rglob("*")):
+                    if p.is_file() and not _is_excluded(p.resolve(), proj_root):
+                        zf.write(p.resolve(), str(p.resolve().relative_to(proj_root)))
+            archive_bytes = buf.getvalue()
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Original project archive unavailable for retry: {exc}",
+            ) from exc
 
-    # ── Create Run record ─────────────────────────────────────────────────────
+    from backend.tools.git_tools import init_repo
+
+    new_ws = WorkspaceManager.create(base_dir=settings.workspace_path)
+    try:
+        effective_root = new_ws.extract_project(archive_bytes)
+        new_ws.set_project_root(effective_root)
+        init_repo(effective_root)
+    except Exception as exc:
+        new_ws.cleanup()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=f"Failed to provision retry workspace: {exc}",
+        ) from exc
+
+    file_count = sum(1 for _ in effective_root.rglob("*.py"))
+    cloned = Project(
+        user_id=user_id,
+        guest_id=guest_id,
+        name=original_project.name,
+        original_filename=original_project.original_filename,
+        workspace_path=str(new_ws.get_workspace_path()),
+        file_count=file_count,
+        size_bytes=len(archive_bytes),
+        archive_data=archive_bytes,
+    )
+    db.add(cloned)
+    db.flush()
+    return cloned
+
+
+def _execute_baseline_run(
+    project: Project,
+    max_iterations: int,
+    custom_instructions: str | None,
+    user_id: str | None,
+    guest_id: str | None,
+    db: Session,
+) -> tuple[Run, TestResult, WorkspaceManager]:
+    """Create a Run record, reattach workspace, execute baseline pytest, and commit."""
+    try:
+        backend = get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     now = datetime.now(timezone.utc)
-    guest_id = project.guest_id if project else None
     run = Run(
-        user_id=current_user.id if current_user else None,
-        guest_id=guest_id if current_user is None else None,
-        project_id=body.project_id,
+        user_id=user_id,
+        guest_id=guest_id,
+        project_id=project.id,
         status="running",
-        max_iterations=body.max_iterations,
+        max_iterations=max_iterations,
         current_iteration=1,
+        custom_instructions=custom_instructions,
         started_at=now,
     )
     db.add(run)
     db.flush()
 
+    _emit_event(db, run.id, "system", "run_started", {"project_id": project.id})
+    logger.info("Run %s started for project %s", run.id, project.id)
 
-    _emit_event(db, run.id, "system", "run_started", {"project_id": body.project_id})
-    logger.info("Run %s started for project %s", run.id, body.project_id)
-
-    # ── Reattach workspace ────────────────────────────────────────────────────
     try:
         workspace = WorkspaceManager.from_id(
             _workspace_id_from_project(project),
@@ -303,21 +394,35 @@ def create_run(
         _emit_event(db, run.id, "system", "error", {"detail": str(exc)})
         raise HTTPException(status_code=500, detail=f"Workspace not found: {exc}") from exc
 
-    # ── Execute initial pytest ────────────────────────────────────────────────
     _emit_event(db, run.id, "tester", "tool_call", {"tool": "run_pytest"}, iteration=1)
 
-    try:
-        backend = get_execution_backend()
-    except Exception as exc:
-        # Missing Docker daemon/image and production local-runner blocks are
-        # unavailable execution backends, not successful test failures.
-        raise HTTPException(
-            status_code=503,
-            detail="Execution backend unavailable: " + str(exc),
-        ) from exc
     result: TestResult = backend.run_pytest(project_path)
 
-    # ── Persist iteration ─────────────────────────────────────────────────────
+    dep_info = get_workspace_dependency_status(project_path)
+    if dep_info:
+        dep_ev_type = (
+            "dependencies_resolved"
+            if dep_info.get("isolated")
+            else ("dependencies_failed" if result.exit_code == 3 else "dependencies_detected")
+        )
+        _emit_event(
+            db,
+            run.id,
+            "system",
+            dep_ev_type,
+            {
+                "agent": "Dependency Resolver",
+                "manifests": dep_info.get("manifests", []),
+                "packages": len(dep_info.get("dependencies", [])),
+                "status": dep_info.get("status"),
+                "description": (
+                    f"Isolated virtualenv {dep_info.get('status')} for {', '.join(dep_info.get('manifests', []))} "
+                    f"({len(dep_info.get('dependencies', []))} package(s))."
+                ),
+            },
+            iteration=1,
+        )
+
     upsert_iteration(
         db=db,
         run_id=run.id,
@@ -327,10 +432,14 @@ def create_run(
         tests_failed=result.failed,
         approved=True if result.success else None,
         duration_seconds=result.duration,
+        stage_timings={"initial_test": result.duration},
     )
 
     _emit_event(
-        db, run.id, "tester", "agent_output",
+        db,
+        run.id,
+        "tester",
+        "agent_output",
         {
             "passed": result.passed,
             "failed": result.failed,
@@ -340,7 +449,6 @@ def create_run(
         iteration=1,
     )
 
-    # ── Finalise initial run status ───────────────────────────────────────────
     run.status = "passed" if result.success else "failed"
     run.finished_at = datetime.now(timezone.utc)
     run.final_summary = (
@@ -348,6 +456,135 @@ def create_run(
         + (" — all tests pass!" if result.success else " — failures detected")
     )
     db.commit()
+    return run, result, workspace
+
+
+def _launch_repair_execution(
+    run: Run,
+    workspace: WorkspaceManager,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session,
+) -> None:
+    """Transition a run into live repair execution and schedule LangGraph worker."""
+    project_path = str(workspace.get_project_path())
+
+    run.status = "running"
+    run.started_at = datetime.now(timezone.utc)
+    run.finished_at = None
+    run.final_summary = None
+
+    has_init_ev = (
+        db.query(Event)
+        .filter(Event.run_id == run.id, Event.event_type == "INITIAL_TEST_COMPLETED")
+        .first()
+    )
+    if not has_init_ev:
+        baseline_it = (
+            db.query(Iteration)
+            .filter(Iteration.run_id == run.id, Iteration.iteration_number == 1)
+            .first()
+        )
+        t_res = (baseline_it.test_results or {}) if baseline_it else {}
+        passed_n = int(t_res.get("passed", baseline_it.tests_passed or 0) if baseline_it else 0)
+        failed_n = int(t_res.get("failed", baseline_it.tests_failed or 0) if baseline_it else 0)
+        exit_c = int(t_res.get("exit_code", 1 if failed_n else 0))
+        _emit_event(
+            db,
+            run.id,
+            "tester",
+            "INITIAL_TEST_COMPLETED",
+            {
+                "node": "initial_test",
+                "agent": "Test Agent",
+                "phase": "Repository Assessment",
+                "description": (
+                    f"Initial assessment completed: {passed_n} passed, {failed_n} failed "
+                    f"(Pytest exit code {exit_c})."
+                ),
+                "exit_code": exit_c,
+                "passed": passed_n,
+                "failed": failed_n,
+                "duration": t_res.get("duration", 0.0),
+            },
+            iteration=0,
+        )
+
+    db.commit()
+
+    provider = get_llm_provider()
+    resolved_id = run.id
+    run_custom_instructions = run.custom_instructions
+    run_max_iterations = run.max_iterations
+    ws_id = workspace.workspace_id
+    app_ref = request.app
+
+    def _async_repair():
+        db_override = getattr(app_ref, "dependency_overrides", {}).get(get_db)
+        bg_db: Session | None = None
+        if db_override:
+            try:
+                bg_db = next(db_override())
+            except Exception:
+                bg_db = None
+        if bg_db is None:
+            session_factory = getattr(getattr(app_ref, "state", None), "db_session_factory", SessionLocal)
+            bg_db = session_factory()
+        try:
+            run_repair_workflow(
+                run_id=resolved_id,
+                workspace_id=ws_id,
+                project_path=project_path,
+                llm_provider=provider,
+                db=bg_db,
+                max_iterations=run_max_iterations,
+                custom_instructions=run_custom_instructions,
+            )
+        finally:
+            bg_db.close()
+
+    background_tasks.add_task(_async_repair)
+
+
+@router.post(
+    "",
+    response_model=RunResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Start a repair run for an uploaded project",
+)
+def create_run(
+    body: RunCreateRequest,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> RunResponse:
+    """
+    Create a repair run and execute the initial pytest pass.
+    """
+    project = db.get(Project, body.project_id)
+    if not project:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Project {body.project_id!r} not found. Upload it first.",
+        )
+    if current_user is not None and not current_user.is_superuser:
+        if project.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to start a repair for this project.",
+            )
+
+    cleaned_instructions = (body.custom_instructions or "").strip() or None
+    guest_id = project.guest_id if current_user is None else None
+    user_id = current_user.id if current_user else None
+
+    run, result, _ = _execute_baseline_run(
+        project=project,
+        max_iterations=body.max_iterations,
+        custom_instructions=cleaned_instructions,
+        user_id=user_id,
+        guest_id=guest_id,
+        db=db,
+    )
 
     return RunResponse(
         run_id=run.id,
@@ -358,6 +595,7 @@ def create_run(
         created_at=run.created_at.isoformat(),
         started_at=run.started_at.isoformat() if run.started_at else None,
         finished_at=run.finished_at.isoformat() if run.finished_at else None,
+        custom_instructions=run.custom_instructions,
         initial_test_results=result.model_dump(),
     )
 
@@ -369,6 +607,7 @@ def create_run(
 )
 def start_repair_loop(
     run_id: str,
+    request: Request,
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     current_user: User | None = Depends(get_optional_current_user),
@@ -378,7 +617,10 @@ def start_repair_loop(
     """
     run = _get_run_or_404(run_id, db)
     _check_run_access(run, current_user)
-
+    try:
+        get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     project = db.get(Project, run.project_id)
     if not project:
@@ -389,37 +631,102 @@ def start_repair_loop(
         base_dir=settings.workspace_path,
         archive_data=project.archive_data,
     )
-    project_path = str(workspace.get_project_path())
-
-    run.status = "running"
-    run.started_at = datetime.now(timezone.utc)
-    db.commit()
-
-    provider = get_llm_provider()
-
-    # Launch graph repair asynchronously
-    def _async_repair():
-        from backend.database.session import SessionLocal
-        bg_db = SessionLocal()
-        try:
-            run_repair_workflow(
-                run_id=run_id,
-                workspace_id=workspace.workspace_id,
-                project_path=project_path,
-                llm_provider=provider,
-                db=bg_db,
-                max_iterations=run.max_iterations,
-            )
-        finally:
-            bg_db.close()
-
-    background_tasks.add_task(_async_repair)
+    _launch_repair_execution(run, workspace, request, background_tasks, db)
 
     return {
-        "run_id": run_id,
+        "run_id": run.id,
         "status": "running",
         "message": "Self-healing repair graph launched in background.",
     }
+
+
+@router.post(
+    "/{run_id}/retry",
+    response_model=RunResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create and launch a fresh isolated retry run from a previous run",
+)
+def retry_run(
+    run_id: str,
+    request: Request,
+    background_tasks: BackgroundTasks,
+    body: RunRetryRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> RunResponse:
+    """Clone the baseline project into a fresh workspace and launch a new repair run."""
+    original_run = _get_run_or_404(run_id, db)
+    _check_run_access(original_run, current_user)
+    try:
+        get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    if original_run.status in {"running", "pending"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot retry run {original_run.id!r} while status is {original_run.status!r}.",
+        )
+
+    original_project = db.get(Project, original_run.project_id)
+    if not original_project:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Project for run {original_run.id!r} not found.",
+        )
+
+    owner_user_id = (
+        original_run.user_id
+        if original_run.user_id is not None
+        else (current_user.id if current_user else None)
+    )
+    owner_guest_id = (
+        None
+        if owner_user_id is not None
+        else (original_run.guest_id or original_project.guest_id)
+    )
+
+    eff_max = (
+        body.max_iterations
+        if (body is not None and body.max_iterations is not None)
+        else original_run.max_iterations
+    )
+    if body is not None and body.custom_instructions is not None:
+        eff_instructions = body.custom_instructions.strip() or None
+    else:
+        eff_instructions = original_run.custom_instructions
+
+    cloned_project = _clone_clean_project_for_retry(
+        original_project=original_project,
+        user_id=owner_user_id,
+        guest_id=owner_guest_id,
+        db=db,
+    )
+
+    new_run, result, workspace = _execute_baseline_run(
+        project=cloned_project,
+        max_iterations=eff_max,
+        custom_instructions=eff_instructions,
+        user_id=owner_user_id,
+        guest_id=owner_guest_id,
+        db=db,
+    )
+
+    if not result.success:
+        _launch_repair_execution(new_run, workspace, request, background_tasks, db)
+
+    return RunResponse(
+        run_id=new_run.id,
+        project_id=new_run.project_id,
+        status=new_run.status,
+        max_iterations=new_run.max_iterations,
+        current_iteration=new_run.current_iteration,
+        created_at=new_run.created_at.isoformat(),
+        started_at=new_run.started_at.isoformat() if new_run.started_at else None,
+        finished_at=new_run.finished_at.isoformat() if new_run.finished_at else None,
+        custom_instructions=new_run.custom_instructions,
+        initial_test_results=result.model_dump(),
+    )
 
 
 @router.post(
@@ -470,6 +777,69 @@ def cancel_run(
         "run_id": run_id,
         "status": "cancelled",
         "message": "Repair run cancelled successfully.",
+    }
+
+
+@router.delete(
+    "/{run_id}",
+    summary="Delete a completed repair run and reclaim its isolated workspace",
+)
+def delete_run(
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> dict:
+    """Delete a terminal repair run, cascading its iterations/events and orphaned workspace."""
+    run = _get_run_or_404(run_id, db)
+    _check_run_access(run, current_user)
+
+    if run.status in {"running", "pending"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete an active repair run. Cancel it first.",
+        )
+
+    target_run_id = run.id
+    project = db.get(Project, run.project_id) if run.project_id else None
+    sibling_runs = (
+        db.query(Run)
+        .filter(Run.project_id == run.project_id, Run.id != target_run_id)
+        .count()
+        if run.project_id
+        else 0
+    )
+
+    ws_to_clean: str | None = None
+    if project is not None and sibling_runs == 0:
+        other_ws_refs = (
+            db.query(Project)
+            .filter(Project.workspace_path == project.workspace_path, Project.id != project.id)
+            .count()
+        )
+        if other_ws_refs == 0 and project.workspace_path:
+            ws_to_clean = project.workspace_path
+
+    db.delete(run)
+    db.flush()
+    if project is not None and sibling_runs == 0:
+        db.delete(project)
+    db.commit()
+
+    workspace_cleaned = False
+    if ws_to_clean:
+        try:
+            workspace_cleaned = cleanup_workspace_path(
+                ws_to_clean,
+                base_dir=settings.workspace_path,
+            )
+        except Exception as exc:
+            logger.warning("Workspace cleanup failed for deleted run %s: %s", target_run_id, exc)
+
+    return {
+        "run_id": target_run_id,
+        "deleted": True,
+        "workspace_cleaned": workspace_cleaned,
+        "message": "Repair run deleted successfully.",
     }
 
 
@@ -589,6 +959,26 @@ def get_run_status(
         return "pending"
 
 
+    cur_iter_obj = next(
+        (it for it in iterations if it.iteration_number == cur_iter_num),
+        latest_it,
+    )
+    iter_timings = dict((cur_iter_obj.stage_timings or {}) if cur_iter_obj else {})
+    if "initial_test" not in iter_timings and iterations and isinstance(iterations[0].stage_timings, dict):
+        if "initial_test" in iterations[0].stage_timings:
+            iter_timings["initial_test"] = iterations[0].stage_timings["initial_test"]
+    iter_tokens = dict((cur_iter_obj.token_usage or {}) if cur_iter_obj else {})
+
+    for ev in events:
+        if ev.iteration_number in (cur_iter_num, 0) and isinstance(ev.payload, dict):
+            ev_node = ev.payload.get("node")
+            if ev_node and ev.event_type.endswith("_COMPLETED"):
+                stage_key = "pytest" if ev_node == "test" else ev_node
+                if stage_key not in iter_timings and isinstance(ev.payload.get("duration"), int | float):
+                    iter_timings[stage_key] = round(float(ev.payload["duration"]), 3)
+                if stage_key not in iter_tokens and isinstance(ev.payload.get("token_usage"), dict):
+                    iter_tokens[stage_key] = ev.payload["token_usage"]
+
     pipeline_nodes = [
         {
             "node": "initial_test",
@@ -597,6 +987,7 @@ def get_run_status(
             "status": _get_node_status(
                 "initial_test", "INITIAL_TEST_STARTED", "INITIAL_TEST_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("initial_test"),
         },
         {
             "node": "architect",
@@ -605,6 +996,8 @@ def get_run_status(
             "status": _get_node_status(
                 "architect", "ARCHITECT_STARTED", "ARCHITECT_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("architect"),
+            "token_usage": iter_tokens.get("architect"),
         },
         {
             "node": "coder",
@@ -613,6 +1006,8 @@ def get_run_status(
             "status": _get_node_status(
                 "coder", "CODER_STARTED", "CODER_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("coder"),
+            "token_usage": iter_tokens.get("coder"),
         },
         {
             "node": "test",
@@ -621,6 +1016,7 @@ def get_run_status(
             "status": _get_node_status(
                 "test", "TEST_STARTED", "TEST_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("pytest") if iter_timings.get("pytest") is not None else iter_timings.get("test"),
         },
         {
             "node": "reviewer",
@@ -629,6 +1025,8 @@ def get_run_status(
             "status": _get_node_status(
                 "reviewer", "REVIEWER_STARTED", "REVIEWER_COMPLETED"
             ),
+            "duration_seconds": iter_timings.get("reviewer"),
+            "token_usage": iter_tokens.get("reviewer"),
         },
     ]
 
@@ -658,6 +1056,8 @@ def get_run_status(
             "tests_failed": t_fail,
             "approved": it_appr,
             "duration_seconds": it.duration_seconds,
+            "stage_timings": it.stage_timings,
+            "token_usage": it.token_usage,
         })
 
     # Test execution stats from latest available iteration
@@ -720,6 +1120,8 @@ def get_run_status(
             "event_type": ev.event_type,
             "message": msg,
             "iteration": ev.iteration_number,
+            "duration_seconds": ev_pl.get("duration"),
+            "token_usage": ev_pl.get("token_usage"),
         })
 
     p_name = run.project.name if run.project else "Python Project"
@@ -762,10 +1164,25 @@ def get_run_status(
         "tests_passed": tests_passed,
         "review_approved": review_approved,
         "final_summary": run.final_summary,
+        "custom_instructions": run.custom_instructions,
+        "token_usage": _aggregate_run_token_usage(iterations),
+        "dependencies": _resolve_run_dependencies(run),
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
         "elapsed_seconds": elapsed_sec,
     }
+
+
+def _open_stream_db(request: Request) -> Session:
+    """Resolve the DB session respecting FastAPI dependency overrides and app factories."""
+    db_override = getattr(request.app, "dependency_overrides", {}).get(get_db)
+    if db_override:
+        try:
+            return next(db_override())
+        except Exception:
+            pass
+    session_factory = getattr(getattr(request.app, "state", None), "db_session_factory", SessionLocal)
+    return session_factory()
 
 
 @router.get(
@@ -774,18 +1191,30 @@ def get_run_status(
 )
 async def stream_run_status(
     run_id: str,
+    request: Request,
     current_user: User | None = Depends(get_optional_current_user),
 ):
     """
     Server-Sent Events endpoint streaming real-time status and telemetry
     to the Fixsembly React client.
     """
+    check_db = _open_stream_db(request)
+    try:
+        existing_run = resolve_run(check_db, run_id)
+        if existing_run:
+            _check_run_access(existing_run, current_user)
+    finally:
+        check_db.close()
+
     async def event_generator():
         consecutive_terminal = 0
         last_snapshot_str = None
 
         while True:
-            db = SessionLocal()
+            if await request.is_disconnected():
+                break
+
+            db = _open_stream_db(request)
             try:
                 run = resolve_run(db, run_id)
                 if not run:
@@ -793,7 +1222,7 @@ async def stream_run_status(
                     break
 
                 _check_run_access(run, current_user)
-                status_data = get_run_status(run_id, db, current_user)
+                status_data = get_run_status(run.id, db, current_user)
                 snapshot_str = json.dumps(status_data)
 
                 # Only emit if status changed or every 2 iterations to reduce network noise
@@ -894,7 +1323,9 @@ def list_runs(
     List historical repair runs with status, project metadata, and summary metrics.
     """
     query = db.query(Run)
-    if current_user is not None and not current_user.is_superuser:
+    if current_user is None:
+        query = query.filter(Run.user_id.is_(None))
+    elif not current_user.is_superuser:
         query = query.filter(Run.user_id == current_user.id)
     runs = (
         query
@@ -919,7 +1350,9 @@ def list_active_runs(
     List currently active (running or pending) repair runs.
     """
     query = db.query(Run).filter(Run.status.in_(("running", "pending")))
-    if current_user is not None and not current_user.is_superuser:
+    if current_user is None:
+        query = query.filter(Run.user_id.is_(None))
+    elif not current_user.is_superuser:
         query = query.filter(Run.user_id == current_user.id)
     runs = (
         query
@@ -945,7 +1378,9 @@ def list_history_runs(
     List historical repair runs with optional status filtering.
     """
     query = db.query(Run)
-    if current_user is not None and not current_user.is_superuser:
+    if current_user is None:
+        query = query.filter(Run.user_id.is_(None))
+    elif not current_user.is_superuser:
         query = query.filter(Run.user_id == current_user.id)
     if status:
         query = query.filter(Run.status == status)
@@ -981,6 +1416,7 @@ def get_run(
         started_at=_dt(run.started_at),
         finished_at=_dt(run.finished_at),
         final_summary=run.final_summary,
+        custom_instructions=run.custom_instructions,
     )
 
 
@@ -1026,6 +1462,8 @@ def get_run_results(
                 tests_failed=it.tests_failed,
                 approved=it.approved,
                 duration_seconds=it.duration_seconds,
+                stage_timings=it.stage_timings,
+                token_usage=it.token_usage,
                 test_results=it.test_results,
                 architecture_plan=it.architecture_plan,
                 code_changes=it.code_changes,
@@ -1092,6 +1530,8 @@ def get_run_results(
         total_iterations=len(iterations),
         duration=dur,
         termination_reason=term_reason,
+        token_usage=_aggregate_run_token_usage(list(iter_map.values())),
+        dependencies=_resolve_run_dependencies(run),
     )
 
 
@@ -1118,12 +1558,7 @@ def download_repaired_project(
     * The archive is built entirely in memory — no temporary files on disk.
     """
     # ── Verify run exists ─────────────────────────────────────────────────────
-    run = db.get(Run, run_id)
-    if not run:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Run {run_id!r} not found.",
-        )
+    run = _get_run_or_404(run_id, db)
 
     _check_run_access(run, current_user)
 
@@ -1214,21 +1649,239 @@ def download_repaired_project(
             zf.write(resolved, arcname)
             file_count += 1
 
+    resolved_id = run.id
     logger.info(
         "Download: created in-memory ZIP for run=%s (%d files, %d bytes)",
-        run_id, file_count, buf.tell(),
+        resolved_id, file_count, buf.tell(),
     )
 
     buf.seek(0)
-    filename = f"fixsembly-repaired-{run_id}.zip"
+    filename = f"fixsembly-repaired-{resolved_id}.zip"
 
     return StreamingResponse(
         content=buf,
         media_type="application/zip",
         headers={
             "Content-Disposition": f'attachment; filename="{filename}"',
-            "X-Fixsembly-Run-Id": run_id,
+            "X-Fixsembly-Run-Id": resolved_id,
             "X-Fixsembly-File-Count": str(file_count),
+        },
+    )
+
+
+def _extract_latest_patch_text(run: Run, iterations: list[Iteration]) -> str | None:
+    """Return the latest non-empty unified diff (or patch fallback) for a run."""
+    for it in reversed(iterations):
+        changes = it.code_changes
+        if isinstance(changes, list):
+            for c in changes:
+                if not isinstance(c, dict):
+                    continue
+                if c.get("git_diff") and str(c["git_diff"]).strip():
+                    return str(c["git_diff"])
+                if c.get("change_type") != "none" and c.get("patch") and str(c["patch"]).strip():
+                    return str(c["patch"])
+
+    project = run.project
+    if project:
+        try:
+            from backend.tools.git_tools import get_git_diff
+
+            ws = WorkspaceManager.from_id(
+                _workspace_id_from_project(project),
+                base_dir=settings.workspace_path,
+            )
+            diff_res = get_git_diff(ws)
+            if diff_res.has_changes and diff_res.diff.strip():
+                return diff_res.diff
+        except Exception:
+            pass
+    return None
+
+
+def _build_markdown_report(run: Run, iterations: list[Iteration]) -> str:
+    """Render a structured Markdown diagnostic and audit report for a terminal repair run."""
+    project_name = run.project.name if run.project else "Python Project"
+    dur = None
+    if run.started_at and run.finished_at:
+        dur = round((run.finished_at - run.started_at).total_seconds(), 2)
+    elif iterations:
+        durs = [it.duration_seconds for it in iterations if it.duration_seconds is not None]
+        if durs:
+            dur = round(sum(durs), 2)
+
+    total_tokens = _aggregate_run_token_usage(iterations)
+    lines: list[str] = [
+        f"# Fixsembly Repair Audit Report — RUN-{run.id[:8].upper()}",
+        "",
+        f"- **Run ID:** `{run.id}`",
+        f"- **Project:** `{project_name}`",
+        f"- **Status:** `{run.status}`",
+        f"- **Iterations:** `{run.current_iteration} / {run.max_iterations}`",
+        f"- **Duration:** `{dur}s`" if dur is not None else "- **Duration:** `—`",
+    ]
+    if total_tokens:
+        lines.append(
+            f"- **Total Tokens:** `{total_tokens['total_tokens']:,}` "
+            f"(prompt: `{total_tokens['prompt_tokens']:,}`, completion: `{total_tokens['completion_tokens']:,}`)"
+        )
+    if run.custom_instructions:
+        lines.append(f"- **Repair Hints / Constraints:** {run.custom_instructions}")
+    if dep_info := _resolve_run_dependencies(run):
+        lines.append(
+            f"- **Isolated Dependencies:** `{dep_info['status']}` "
+            f"({', '.join(dep_info['manifests'])}; {len(dep_info['dependencies'])} package(s))"
+        )
+    if run.final_summary:
+        lines.append(f"- **Summary:** {run.final_summary}")
+
+    lines.extend(["", "---", ""])
+
+    if not iterations:
+        lines.append("_No iteration records available for this run._")
+        return "\n".join(lines) + "\n"
+
+    for it in iterations:
+        lines.append(f"## Iteration {it.iteration_number:02d}")
+        lines.append("")
+        if it.tests_passed is not None or it.tests_failed is not None:
+            lines.append(
+                f"- **Pytest Metrics:** `{it.tests_passed or 0}` passed, `{it.tests_failed or 0}` failed"
+            )
+        if it.stage_timings:
+            timing_parts = [f"{k}: `{v:.2f}s`" for k, v in it.stage_timings.items() if isinstance(v, int | float)]
+            if timing_parts:
+                lines.append(f"- **Stage Timings:** {', '.join(timing_parts)}")
+        if isinstance(it.token_usage, dict) and isinstance(it.token_usage.get("total"), dict):
+            tot = it.token_usage["total"]
+            lines.append(f"- **Iteration Tokens:** `{tot.get('total_tokens', 0):,}`")
+        lines.append("")
+
+        if isinstance(it.architecture_plan, dict):
+            plan = it.architecture_plan
+            lines.append("### Architect Strategy")
+            if plan.get("summary"):
+                lines.append(str(plan["summary"]))
+            if plan.get("relevant_files"):
+                lines.append(f"- **Target Files:** {', '.join(f'`{f}`' for f in plan['relevant_files'])}")
+            if plan.get("suspected_issues"):
+                lines.append(f"- **Suspected Issues:** {', '.join(str(x) for x in plan['suspected_issues'])}")
+            lines.append("")
+
+        changes = it.code_changes if isinstance(it.code_changes, list) else []
+        if changes:
+            lines.append("### Code Modifications")
+            for c in changes:
+                if not isinstance(c, dict):
+                    continue
+                lines.append(f"- **File:** `{c.get('file_path', 'unknown')}` (`{c.get('change_type', 'write')}`)")
+                if c.get("explanation"):
+                    lines.append(f"- **Explanation:** {c['explanation']}")
+                diff_body = c.get("git_diff") or c.get("patch") or ""
+                if str(diff_body).strip():
+                    lines.extend(["", "```diff", str(diff_body).rstrip(), "```"])
+            lines.append("")
+
+        if isinstance(it.review_result, dict):
+            rev = it.review_result
+            lines.append("### Reviewer Audit Gate")
+            verdict = "APPROVED" if rev.get("approved") else "REJECTED"
+            lines.append(
+                f"- **Verdict:** `{verdict}` · **Root Cause Fixed:** `{rev.get('root_cause_fixed')}` "
+                f"· **Regression Risk:** `{rev.get('regression_risk', 'unknown')}`"
+            )
+            if rev.get("reasoning"):
+                lines.append(f"- **Reasoning:** {rev['reasoning']}")
+            if rev.get("recommendation"):
+                lines.append(f"- **Recommendation:** {rev['recommendation']}")
+            if isinstance(rev.get("issues"), list) and rev["issues"]:
+                lines.append("- **Flagged Issues:**")
+                for iss in rev["issues"]:
+                    lines.append(f"  - {iss}")
+            lines.append("")
+
+        if isinstance(it.test_results, dict) and str(it.test_results.get("stdout") or "").strip():
+            stdout_tail = str(it.test_results["stdout"]).strip()[-4000:]
+            lines.extend(["### Pytest Output", "```text", stdout_tail, "```", ""])
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+@router.get(
+    "/{run_id}/patch",
+    summary="Export the synthesized diff patch for any terminal run",
+)
+def download_run_patch(
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> Response:
+    """Export unified diff patch text for passed, partial, failed, or rejected terminal runs."""
+    run = _get_run_or_404(run_id, db)
+    _check_run_access(run, current_user)
+
+    if run.status in {"running", "pending"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Patch export is unavailable while the repair run is still active.",
+        )
+
+    iterations = (
+        db.query(Iteration)
+        .filter(Iteration.run_id == run.id)
+        .order_by(Iteration.iteration_number.asc())
+        .all()
+    )
+    patch_text = _extract_latest_patch_text(run, iterations)
+    if not patch_text:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No code patch was synthesized during this repair run.",
+        )
+
+    return Response(
+        content=patch_text,
+        media_type="text/x-diff; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="fixsembly-patch-{run.id}.diff"',
+            "X-Fixsembly-Run-Id": run.id,
+        },
+    )
+
+
+@router.get(
+    "/{run_id}/report",
+    summary="Export a Markdown repair audit report for any terminal run",
+)
+def download_run_report(
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> Response:
+    """Export a full Markdown engineering report covering diagnostics, diffs, timings, and audit."""
+    run = _get_run_or_404(run_id, db)
+    _check_run_access(run, current_user)
+
+    if run.status in {"running", "pending"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Markdown report export is unavailable while the repair run is still active.",
+        )
+
+    iterations = (
+        db.query(Iteration)
+        .filter(Iteration.run_id == run.id)
+        .order_by(Iteration.iteration_number.asc())
+        .all()
+    )
+    report_md = _build_markdown_report(run, iterations)
+
+    return Response(
+        content=report_md,
+        media_type="text/markdown; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="fixsembly-report-{run.id}.md"',
+            "X-Fixsembly-Run-Id": run.id,
         },
     )
 
@@ -1240,3 +1893,18 @@ def _workspace_id_from_project(project: Project) -> str:
     ws_path = Path(project.workspace_path)
     folder = ws_path.name  # e.g. "run_<uuid>"
     return folder.removeprefix("run_")
+
+
+def _resolve_run_dependencies(run: Run) -> dict | None:
+    """Return workspace dependency resolution metadata when a run declares manifests."""
+    project = run.project
+    if not project or not project.workspace_path:
+        return None
+    try:
+        ws = WorkspaceManager.from_id(
+            _workspace_id_from_project(project),
+            base_dir=settings.workspace_path,
+        )
+        return get_workspace_dependency_status(ws.get_project_path())
+    except Exception:
+        return None

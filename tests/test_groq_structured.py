@@ -141,3 +141,27 @@ def test_strict_provider_flexible_argument_ordering(mock_post):
     assert res2.file_path == "b.py"
     assert mock_post.call_args.kwargs["json"]["max_completion_tokens"] == 1200
 
+
+def test_groq_provider_alias_and_api_key_fallback(monkeypatch):
+    from pathlib import Path
+
+    from backend.llm.factory import get_llm_provider
+
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    monkeypatch.setattr(settings, "openai_api_key", "your_groq_api_key_here")
+    monkeypatch.setattr(settings, "groq_api_key", "gsk_alias_key_123")
+    monkeypatch.setattr(settings, "openai_base_url", "https://api.groq.com/openai/v1")
+    monkeypatch.setattr(settings, "openai_model", "openai/gpt-oss-120b")
+
+    settings.validate_production_llm_config()
+    provider = get_llm_provider()
+    assert isinstance(provider, StrictGroqLLMProvider)
+    assert provider.api_key == "gsk_alias_key_123"
+    assert provider.base_url == "https://api.groq.com/openai/v1"
+
+    env_example = (Path(__file__).parent.parent / ".env.example").read_text(encoding="utf-8")
+    assert "LLM_PROVIDER=groq" in env_example
+    assert "GROQ_API_KEY=" in env_example
+    assert "OPENAI_BASE_URL=https://api.groq.com/openai/v1" in env_example
+    assert "OPENAI_MODEL=openai/gpt-oss-120b" in env_example
+

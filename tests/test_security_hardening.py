@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend.api.auth import get_optional_current_user
+from backend.api.runs import _check_run_access, create_run
 from backend.core.config import settings
 from backend.execution.factory import (
     UnsafeLocalExecutionError,
@@ -25,7 +29,10 @@ def test_optional_auth_allows_requests_without_credentials():
     assert get_optional_current_user(None, db=None) is None
 
 
-def test_guest_run_routes_require_a_session_id():
+def test_guest_run_routes_require_a_session_id(monkeypatch):
+    # The strict missing-session behaviour is required in production.
+    monkeypatch.setattr(settings, "env", "production")
+    monkeypatch.setattr(settings, "validate_production_llm_config", lambda: None)
     client = TestClient(create_app())
     response = client.get("/api/runs/nonexistent/status")
 
@@ -62,3 +69,60 @@ def test_agent_paths_cannot_escape_the_extracted_project(tmp_path):
             workspace.safe_path("../outside.py")
     finally:
         workspace.cleanup()
+
+
+
+def test_authenticated_user_cannot_access_guest_owned_run():
+    guest_run = SimpleNamespace(user_id=None, guest_id="guest-session-owner")
+    attacker = SimpleNamespace(id="registered-user", is_superuser=False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        _check_run_access(guest_run, attacker)
+
+    assert exc_info.value.status_code == 403
+
+
+def test_authenticated_user_cannot_create_run_for_another_users_project():
+    private_project = SimpleNamespace(user_id="project-owner", guest_id=None)
+    db = MagicMock()
+    db.get.return_value = private_project
+    request = SimpleNamespace(
+        project_id="private-project-id",
+        custom_instructions=None,
+        max_iterations=2,
+    )
+    attacker = SimpleNamespace(id="different-user", is_superuser=False)
+
+    with pytest.raises(HTTPException) as exc_info:
+        create_run(request, db, attacker)
+
+    assert exc_info.value.status_code == 403
+    db.add.assert_not_called()
+
+
+
+def test_invalid_bearer_token_never_falls_back_to_guest_session():
+    client = TestClient(create_app())
+    response = client.get(
+        "/api/runs/nonexistent/status",
+        headers={
+            "Authorization": "Bearer invalid-token",
+            "X-Guest-Session-ID": "a" * 64,
+        },
+    )
+
+    assert response.status_code == 401
+    assert "invalid" in response.json()["detail"].lower()
+
+
+def test_production_guest_run_routes_reject_short_session_ids(monkeypatch):
+    monkeypatch.setattr(settings, "env", "production")
+    monkeypatch.setattr(settings, "validate_production_llm_config", lambda: None)
+    client = TestClient(create_app())
+    response = client.get(
+        "/api/runs/nonexistent/status",
+        headers={"X-Guest-Session-ID": "short-session"},
+    )
+
+    assert response.status_code == 401
+    assert "32 characters" in response.json()["detail"]

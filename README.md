@@ -8,6 +8,31 @@ Fixsembly is an autonomous software engineering platform that detects, analyzes,
 
 ---
 
+## Production Deployment Safety
+
+The Render blueprint configures `ENV=production` and deliberately keeps
+`EXECUTION_BACKEND=local`. The API therefore remains available for the public
+landing page, health checks, documentation, and account flows, but repair-run
+creation returns **HTTP 503** until a separately isolated execution worker is
+connected. This is intentional: a native Render web service must not execute
+untrusted uploaded Python inside the API process.
+
+Do not change the production execution setting to `local` to make repairs run.
+The Docker runner can be used only where a Docker daemon and a purpose-built
+sandbox image are available. The current Render web service does not provide
+that execution plane, and the Docker runner does not automatically install
+arbitrary project dependencies inside its container.
+
+For Render deployments, configure `OPENAI_API_KEY` in the service environment.
+The frontend build uses `VITE_BACKEND_URL`; the API CORS allowlist must include
+the exact public frontend origin. The API health endpoint is `/health`.
+
+Background repair work currently uses in-process FastAPI background tasks.
+For long-running public workloads, deploy a durable queue/worker before
+advertising guaranteed completion across service restarts.
+
+---
+
 ## 🎯 What Fixsembly Does
 
 Fixsembly accepts a Python project with failing Pytest tests and autonomously works through a verification-gated repair loop:

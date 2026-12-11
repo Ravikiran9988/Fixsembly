@@ -12,7 +12,7 @@ const configuredBackendUrl = (
 const BASE_URL = configuredBackendUrl
   ? (/^https?:\/\//i.test(configuredBackendUrl)
       ? configuredBackendUrl
-      : 'https://' + configuredBackendUrl)
+      : `https://${configuredBackendUrl}`)
   : '';
 
 export function getApiBaseUrl() {
@@ -49,12 +49,20 @@ export async function apiRequest(endpoint, options = {}) {
 
     if (response.status === 204) return null;
 
+    // For file downloads (ZIP, unified diff patches, Markdown reports)
     const contentType = response.headers.get('content-type') || '';
-    if (contentType.includes('application/zip') || contentType.includes('application/octet-stream')) {
+    if (
+      contentType.includes('application/zip') ||
+      contentType.includes('application/octet-stream') ||
+      contentType.includes('text/x-diff') ||
+      contentType.includes('text/markdown') ||
+      contentType.includes('text/plain')
+    ) {
       if (!response.ok) {
-        const error = new Error('Download failed with status ' + response.status);
-        error.status = response.status;
-        throw error;
+        const errText = await response.text().catch(() => '');
+        const err = new Error(errText || `Download failed with status ${response.status}`);
+        err.status = response.status;
+        throw err;
       }
       return response.blob();
     }

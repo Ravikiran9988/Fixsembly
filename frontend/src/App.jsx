@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ToastProvider } from './context/ToastContext';
@@ -15,29 +15,77 @@ import History from './pages/History';
 import Health from './pages/Health';
 import Docs from './pages/Docs';
 
+const PUBLIC_PATHS = new Set(['/', '/docs', '/health']);
+
 function AppLayout() {
-  const { user, isGuest } = useAuth();
+  const { user, isGuest, isLoading } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [pendingDestination, setPendingDestination] = useState('/overview');
+
+  const hasWorkspace = Boolean(user || isGuest);
+  const isProtectedPath = !PUBLIC_PATHS.has(location.pathname);
+  const showSidebar = hasWorkspace && location.pathname !== '/';
+
+  const openAuthModal = (destination = '/overview') => {
+    setPendingDestination(destination);
+    setAuthModalOpen(true);
+  };
+
+  const closeAuthModal = () => {
+    setAuthModalOpen(false);
+    setPendingDestination('/overview');
+  };
+
+  const completeAuthentication = () => {
+    const destination = pendingDestination || '/overview';
+    setAuthModalOpen(false);
+    setPendingDestination('/overview');
+    navigate(destination, { replace: true });
+  };
+
+  useEffect(() => {
+    if (isLoading || hasWorkspace || !isProtectedPath) return;
+
+    setPendingDestination(`${location.pathname}${location.search}${location.hash}`);
+    setAuthModalOpen(true);
+    navigate('/', { replace: true });
+  }, [
+    hasWorkspace,
+    isLoading,
+    isProtectedPath,
+    location.pathname,
+    location.search,
+    location.hash,
+    navigate,
+  ]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 transition-colors duration-150">
-      <Navbar onOpenAuthModal={() => setAuthModalOpen(true)} />
+    <div className="min-h-screen flex flex-col bg-[#f4f6fa] dark:bg-[#090d16] text-slate-900 dark:text-slate-100 transition-colors duration-150">
+      <Navbar
+        onOpenAuthModal={openAuthModal}
+        mobileNavOpen={mobileNavOpen}
+        onToggleMobileNav={showSidebar ? () => setMobileNavOpen((prev) => !prev) : null}
+        showSidebar={showSidebar}
+      />
 
       <div className="flex-1 flex overflow-hidden">
-        {/* Only show sidebar if user or guest has entered */}
-        {(user || isGuest) && <Sidebar />}
+        <Sidebar
+          showDesktop={showSidebar}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
+        />
 
-        <main className={`flex-1 overflow-y-auto ${user || isGuest ? 'p-4 sm:p-6 lg:p-8' : 'px-4 py-4 sm:px-6'}`}>
+        <main className={`flex-1 overflow-y-auto ${showSidebar || location.pathname !== '/' ? 'p-4 sm:p-6 lg:p-8' : ''}`}>
+          {!hasWorkspace && isProtectedPath ? (
+            <Landing onOpenAuthModal={openAuthModal} />
+          ) : (
           <Routes>
             <Route
               path="/"
-              element={
-                user || isGuest ? (
-                  <Overview />
-                ) : (
-                  <Landing onOpenAuthModal={() => setAuthModalOpen(true)} />
-                )
-              }
+              element={<Landing onOpenAuthModal={openAuthModal} />}
             />
             <Route path="/overview" element={<Overview />} />
             <Route path="/repair/new" element={<NewRepair />} />
@@ -48,10 +96,15 @@ function AppLayout() {
             <Route path="/docs" element={<Docs />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
+          )}
         </main>
       </div>
 
-      <AuthModal isOpen={authModalOpen} onClose={() => setAuthModalOpen(false)} />
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={closeAuthModal}
+        onSuccess={completeAuthentication}
+      />
     </div>
   );
 }
