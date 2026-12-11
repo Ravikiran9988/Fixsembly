@@ -44,6 +44,6 @@ streamlit>=1.40.0
 requests>=2.32.0
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
-tenacity>=9.0.0                # retry logic
+tenacity>=9.2.1                # retry logic
 rich>=13.9.0                   # pretty console output / evaluation reports
 streamlit-cookies-controller>=0.0.2
