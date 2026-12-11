@@ -47,9 +47,7 @@ def _sweep_expired_workspaces() -> None:
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_logging()
     logger.info("Starting %s v%s", settings.app_name, settings.app_version)
-    env_name = os.environ.get("ENV", "").lower()
-    env_alt = os.environ.get("ENVIRONMENT", "").lower()
-    production = env_name in {"production", "prod"} or env_alt in {"production", "prod"}
+    production = settings.is_production
     strict_llm = os.environ.get("STRICT_LLM_VALIDATION") == "true"
     if production or strict_llm:
         settings.validate_production_llm_config()
@@ -64,8 +62,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             DockerExecutionBackend()
             logger.info("Production Docker sandbox validated successfully")
         else:
-            logger.info(
-                "Production execution backend configured as 'local' (running in container sandbox)"
+            # Keep health and account services online, but fail closed for repairs.
+            # The execution factory returns HTTP 503 until a separate sandbox worker
+            # is configured; a Render web service must never run uploaded code locally.
+            logger.error(
+                "Unsafe local execution is disabled in production. "
+                "Repair requests will return HTTP 503 until an isolated worker is configured."
             )
 
     init_db()
