@@ -64,13 +64,14 @@ The workflow is bounded by iteration and execution limits. Test files and protec
 - **Patch and report export:** inspect and export patches/reports, including partial-run artefacts where available.
 - **Workspace lifecycle:** bounded uploads, path validation, dependency-isolation support, and expiry cleanup.
 - **Live UI updates:** Server-Sent Events with REST polling fallback.
+- **Dependency hygiene:** pinned React Router 7 security fixes and a production dependency audit in CI.
 - **Authentication:** account and guest-session flows with ownership checks.
 
 ## Architecture
 
 | Layer | Main components |
 |---|---|
-| Frontend | React, Vite, Tailwind CSS, React Router, Monaco Editor, Lucide React |
+| Frontend | React, Vite, Tailwind CSS, React Router 7, Monaco Editor 0.58, Lucide React |
 | API | FastAPI, Starlette, Pydantic Settings |
 | Agent orchestration | LangGraph, LangChain |
 | Model access | OpenAI-compatible providers (including Groq), Ollama, and mock provider |

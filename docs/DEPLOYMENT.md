@@ -70,7 +70,13 @@ Use a PostgreSQL URL compatible with the installed `psycopg2-binary` driver, for
 
 For a reference template, see [`.env.production.example`](../.env.production.example).
 
-## 4. Frontend configuration
+## 4. Frontend runtime and dependency baseline
+
+- Node.js 22 is used in CI and local development. React Router 7 requires Node.js 20 or newer; keep the build environment on a supported Node 22+ release.
+- React Router is pinned to the 7.18.7 security-fixed line. The application uses the declarative SPA router APIs; validate all navigation routes after dependency updates.
+- Monaco Editor is pinned to 0.58.0. Its package manifest still names a bundled DOMPurify 3.4.17 copy; the application also pins the npm DOMPurify dependency to 3.5.1 and uses an npm override so the dependency graph/audit resolves the patched release. The override does not rewrite Monaco's vendored browser bundle. Monaco is used as a read-only code/diff viewer here, not with DOMPurify's `SAFE_FOR_TEMPLATES` mode. Re-check the vendored version and usage whenever Monaco is upgraded.
+
+## 5. Frontend configuration
 
 The frontend reads `VITE_BACKEND_URL` at build time. Set it in the static hosting provider before the build:
 
@@ -80,7 +86,7 @@ VITE_BACKEND_URL=https://your-api.example.com
 
 Set the backend's `CORS_ORIGINS` to the exact browser origin serving the SPA. Do not rely on wildcard origin strings for credentialed CORS. Preview deployments should use a narrowly scoped allowlist or a separately reviewed preview policy.
 
-## 5. Database and workspace operations
+## 6. Database and workspace operations
 
 - Use managed PostgreSQL for shared deployments.
 - Enable automated backups and periodically test restoration.
@@ -89,7 +95,7 @@ Set the backend's `CORS_ORIGINS` to the exact browser origin serving the SPA. Do
 - Configure workspace TTL and cleanup intervals to match retention requirements.
 - Do not treat workspace files as durable backups; retain the source ZIP and application database according to your own retention policy.
 
-## 6. Execution isolation requirements
+## 7. Execution isolation requirements
 
 The local backend executes Python in a subprocess on the API host. It is for trusted local development only and is blocked in production.
 
@@ -107,7 +113,7 @@ Before enabling public repair execution:
 
 The current repository does not yet provide a durable queue/worker integration. FastAPI in-process background tasks may be interrupted by restarts and are not a delivery guarantee.
 
-## 7. Container and local development options
+## 8. Container and local development options
 
 For local development:
 
@@ -123,7 +129,7 @@ docker build -f Dockerfile.sandbox -t fixsembly-pytest-sandbox:latest .
 
 The Docker sandbox image must be available to the machine that runs the Docker execution backend. Build and test custom images in a controlled pipeline; do not install arbitrary uploaded packages into a shared production image at request time.
 
-## 8. Health checks and operations
+## 9. Health checks and operations
 
 - Liveness/readiness endpoint: `GET /health`
 - OpenAPI documentation: `/docs` (disable or protect it if your deployment policy requires)
@@ -131,7 +137,7 @@ The Docker sandbox image must be available to the machine that runs the Docker e
 - Monitor database availability, model-provider errors/rate limits, request latency, worker queue depth, disk usage, and execution timeouts.
 - Never log bearer tokens, passwords, provider keys, or uploaded source contents by default.
 
-## 9. Pre-launch checklist
+## 10. Pre-launch checklist
 
 - [ ] Production database provisioned, backups enabled, and restoration tested.
 - [ ] Unique `SECRET_KEY` configured in secret storage.
