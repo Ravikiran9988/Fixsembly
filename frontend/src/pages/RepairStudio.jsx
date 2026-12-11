@@ -15,12 +15,13 @@ import {
   RotateCcw,
   FileText,
   FileCode2,
+  Trash2,
 } from 'lucide-react';
 import AgentStepper from '../components/AgentStepper';
 import Terminal from '../components/Terminal';
 import MonacoDiff from '../components/MonacoDiff';
 import ReviewAudit from '../components/ReviewAudit';
-import { getRunStatus, getRunResults, cancelRun, retryRun } from '../api/runs';
+import { getRunStatus, getRunResults, cancelRun, retryRun, deleteRun } from '../api/runs';
 import { useRunStream } from '../api/sse';
 import { useToast } from '../context/ToastContext';
 import {
@@ -51,6 +52,8 @@ export default function RepairStudio() {
   const [showRetryPanel, setShowRetryPanel] = useState(false);
   const [retryMaxIterations, setRetryMaxIterations] = useState(5);
   const [retryInstructions, setRetryInstructions] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [selectedIteration, setSelectedIteration] = useState(null);
   const [filterTimelineByIter, setFilterTimelineByIter] = useState(false);
 
@@ -176,6 +179,20 @@ export default function RepairStudio() {
     } catch (err) {
       toast.error('Retry failed: ' + (err.message || 'Unable to relaunch run'));
       setIsRetrying(false);
+    }
+  };
+
+  const handleDeleteRun = async () => {
+    if (!runId || isDeleting) return;
+    setIsDeleting(true);
+    try {
+      await deleteRun(runId);
+      toast.success('Repair run and workspace deleted');
+      navigate('/history');
+    } catch (err) {
+      toast.error('Delete failed: ' + (err.message || 'Unable to delete run'));
+      setIsDeleting(false);
+      setConfirmDelete(false);
     }
   };
 
@@ -325,6 +342,39 @@ export default function RepairStudio() {
             <Download className="h-3.5 w-3.5" />
             <span>{isDownloading ? 'Downloading...' : 'Download Verified Fix (.ZIP)'}</span>
           </button>
+
+          {isTerminal &&
+            (confirmDelete ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleDeleteRun}
+                  disabled={isDeleting}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-md bg-rose-600 hover:bg-rose-500 text-white transition disabled:opacity-60"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>{isDeleting ? 'Deleting...' : 'Confirm Delete'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={isDeleting}
+                  className="min-h-[40px] px-2.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#0f172a] hover:border-rose-500/50 hover:text-rose-600 dark:hover:text-rose-400 text-slate-700 dark:text-slate-300 transition"
+                title="Delete this run and reclaim disk workspace"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            ))}
         </div>
       </div>
 

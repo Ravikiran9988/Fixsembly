@@ -8,9 +8,14 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import uuid
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
+
+from pydantic import BaseModel, Field
 
 from backend.core.config import settings
 from backend.core.logging import get_logger
@@ -40,6 +45,156 @@ def _is_within(path: Path, root: Path) -> bool:
         return True
     except ValueError:
         return False
+
+
+def _rmtree_force(target: Path) -> None:
+    """Recursively remove *target*, clearing read-only attributes (e.g. Windows .git packfiles)."""
+    if not target.exists():
+        return
+
+    def _remove_readonly(func, path, exc_info):
+        try:
+            os.chmod(path, stat.S_IWRITE)
+            func(path)
+        except Exception:
+            pass
+
+    shutil.rmtree(target, onerror=_remove_readonly)
+
+
+def cleanup_workspace_path(
+    workspace_path: str | Path,
+    base_dir: Path | None = None,
+) -> bool:
+    """Safely remove a validated ``run_*`` workspace directory inside *base_dir*."""
+    resolved_base = (base_dir or settings.workspace_path).resolve()
+    target = Path(workspace_path).resolve()
+    if (
+        target == resolved_base
+        or not target.name.startswith("run_")
+        or not _is_within(target, resolved_base)
+        or not target.is_dir()
+    ):
+        return False
+    _rmtree_force(target)
+    logger.info("Workspace cleaned up: %s", target)
+    return not target.exists()
+
+
+class WorkspaceCleanupSummary(BaseModel):
+    """Telemetry returned by expired-workspace TTL sweeps."""
+
+    scanned: int = 0
+    removed: int = 0
+    skipped_active: int = 0
+    freed_bytes: int = 0
+    removed_paths: list[str] = Field(default_factory=list)
+
+
+def _to_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def cleanup_expired_workspaces(
+    base_dir: Path | None = None,
+    ttl_hours: float | None = None,
+    db: Any = None,
+    now: datetime | None = None,
+) -> WorkspaceCleanupSummary:
+    """Remove inactive ``run_*`` workspaces older than *ttl_hours* while sparing active runs."""
+    eff_ttl = settings.workspace_ttl_hours if ttl_hours is None else ttl_hours
+    summary = WorkspaceCleanupSummary()
+    if eff_ttl <= 0:
+        return summary
+
+    target_base = (Path(base_dir) if base_dir is not None else settings.workspace_path).resolve()
+    if not target_base.is_dir():
+        return summary
+
+    ref_now = _to_utc(now) or datetime.now(timezone.utc)
+    cutoff = ref_now - timedelta(hours=eff_ttl)
+
+    active_paths: set[Path] = set()
+    latest_db_activity: dict[Path, datetime] = {}
+    if db is not None:
+        try:
+            from backend.database.models import Project, Run
+
+            rows = db.query(Project, Run).outerjoin(Run, Run.project_id == Project.id).all()
+            for proj, run in rows:
+                if not proj or not proj.workspace_path:
+                    continue
+                ws_res = Path(proj.workspace_path).resolve()
+                if run is not None and run.status in ("running", "pending"):
+                    active_paths.add(ws_res)
+                if run is not None:
+                    candidates = [
+                        dt
+                        for dt in (
+                            _to_utc(run.finished_at),
+                            _to_utc(run.started_at),
+                            _to_utc(run.created_at),
+                        )
+                        if dt is not None
+                    ]
+                else:
+                    up_dt = _to_utc(proj.uploaded_at)
+                    candidates = [up_dt] if up_dt is not None else []
+                if candidates:
+                    newest = max(candidates)
+                    prev = latest_db_activity.get(ws_res)
+                    if prev is None or newest > prev:
+                        latest_db_activity[ws_res] = newest
+        except Exception as exc:
+            logger.warning("TTL sweep DB inspection skipped: %s", exc)
+
+    for entry in target_base.iterdir():
+        if not entry.is_dir() or not entry.name.startswith("run_") or not _is_within(entry, target_base):
+            continue
+        summary.scanned += 1
+        resolved_entry = entry.resolve()
+        if resolved_entry in active_paths:
+            summary.skipped_active += 1
+            continue
+
+        mtimes = [resolved_entry.stat().st_mtime]
+        proj_sub = resolved_entry / "project"
+        if proj_sub.exists():
+            try:
+                mtimes.append(proj_sub.stat().st_mtime)
+            except OSError:
+                pass
+        last_activity = datetime.fromtimestamp(max(mtimes), tz=timezone.utc)
+        db_dt = latest_db_activity.get(resolved_entry)
+        if db_dt and db_dt > last_activity:
+            last_activity = db_dt
+
+        if last_activity >= cutoff:
+            continue
+
+        dir_bytes = 0
+        try:
+            for item in resolved_entry.rglob("*"):
+                if item.is_file():
+                    try:
+                        dir_bytes += item.stat().st_size
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+        _rmtree_force(resolved_entry)
+        if not resolved_entry.exists():
+            summary.removed += 1
+            summary.freed_bytes += dir_bytes
+            summary.removed_paths.append(str(resolved_entry))
+            logger.info("Expired workspace reclaimed (ttl=%.1fh): %s", eff_ttl, resolved_entry)
+
+    return summary
 
 
 def validate_zip(data: bytes) -> None:
@@ -167,8 +322,14 @@ class WorkspaceManager:
     @classmethod
     def from_project_path(cls, project_path: Path | str) -> WorkspaceManager:
         p = Path(project_path).resolve()
-        ws_root = p.parent if p.name == "project" else p
-        ws_id = ws_root.name.replace("run_", "", 1)
+        ws_root: Path | None = None
+        for candidate in (p, *p.parents):
+            if candidate.name.startswith("run_") or (candidate / "project_root").is_file():
+                ws_root = candidate
+                break
+        if ws_root is None:
+            ws_root = p.parent if p.name == "project" else p
+        ws_id = ws_root.name.removeprefix("run_")
         base = ws_root.parent.resolve()
         if not _is_within(ws_root, base):
             raise WorkspaceError("Project path is outside workspace base directory")
@@ -234,14 +395,7 @@ class WorkspaceManager:
 
     def cleanup(self) -> None:
         if self._workspace_root.exists():
-            def _remove_readonly(func, path, exc_info):
-                import stat
-                os.chmod(path, stat.S_IWRITE)
-                try:
-                    func(path)
-                except Exception:
-                    pass
-            shutil.rmtree(self._workspace_root, onerror=_remove_readonly)
+            _rmtree_force(self._workspace_root)
             logger.info("Workspace cleaned up: %s", self._workspace_root)
 
     @staticmethod

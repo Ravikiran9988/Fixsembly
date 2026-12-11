@@ -27,6 +27,12 @@ export async function cancelRun(runId) {
   });
 }
 
+export async function deleteRun(runId) {
+  return apiRequest(`/api/runs/${encodeURIComponent(runId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function retryRun(runId, { maxIterations = null, customInstructions = undefined } = {}) {
   const payload = {};
   if (typeof maxIterations === 'number' && !Number.isNaN(maxIterations)) {

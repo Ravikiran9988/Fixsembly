@@ -7,8 +7,9 @@ import {
   Filter,
   RefreshCw,
   RotateCcw,
+  Trash2,
 } from 'lucide-react';
-import { listRuns, listHistoryRuns, retryRun } from '../api/runs';
+import { listRuns, listHistoryRuns, retryRun, deleteRun } from '../api/runs';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { getRunStatusMeta, formatDuration, triggerRunDownload } from '../utils/runStatus';
@@ -33,6 +34,8 @@ export default function History() {
   const [filterStatus, setFilterStatus] = useState('all');
   const [isLoading, setIsLoading] = useState(true);
   const [retryingRunId, setRetryingRunId] = useState(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingRunId, setDeletingRunId] = useState(null);
 
   const fetchRuns = useCallback(async () => {
     setIsLoading(true);
@@ -73,6 +76,22 @@ export default function History() {
     } catch (err) {
       toast.error('Retry failed: ' + (err.message || 'Unable to relaunch run'));
       setRetryingRunId(null);
+    }
+  };
+
+  const handleDelete = async (e, runId) => {
+    e.stopPropagation();
+    if (deletingRunId) return;
+    setDeletingRunId(runId);
+    try {
+      await deleteRun(runId);
+      setRuns((prev) => prev.filter((item) => item.run_id !== runId));
+      setConfirmDeleteId(null);
+      toast.success('Repair run and workspace deleted');
+    } catch (err) {
+      toast.error('Delete failed: ' + (err.message || 'Unable to delete run'));
+    } finally {
+      setDeletingRunId(null);
     }
   };
 
@@ -202,6 +221,42 @@ export default function History() {
                               <RotateCcw className={`h-3.5 w-3.5 ${retryingRunId === r.run_id ? 'animate-spin' : ''}`} />
                             </button>
                           )}
+                          {statusMeta.category !== 'active' &&
+                            (confirmDeleteId === r.run_id ? (
+                              <span className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleDelete(e, r.run_id)}
+                                  disabled={deletingRunId === r.run_id}
+                                  className="px-2 py-0.5 rounded bg-rose-600 hover:bg-rose-500 text-white text-[10px] font-sans font-semibold transition disabled:opacity-50"
+                                >
+                                  {deletingRunId === r.run_id ? '...' : 'Confirm'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setConfirmDeleteId(null);
+                                  }}
+                                  className="px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 text-[10px] font-sans text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                                >
+                                  Cancel
+                                </button>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setConfirmDeleteId(r.run_id);
+                                }}
+                                className="p-1 text-slate-500 hover:text-rose-600 dark:text-slate-300 dark:hover:text-rose-400 transition"
+                                title="Delete run and workspace"
+                                aria-label={`Delete run ${r.run_id.slice(0, 8)}`}
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            ))}
                           <Link
                             to={`/repair/${r.run_id}`}
                             className="text-xs font-sans text-brand-600 dark:text-brand-400 hover:underline font-semibold inline-flex items-center gap-1"

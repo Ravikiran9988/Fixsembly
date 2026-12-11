@@ -33,7 +33,7 @@ from backend.database.persistence import upsert_iteration
 from backend.database.session import SessionLocal, get_db
 from backend.execution import get_execution_backend
 from backend.execution.dependencies import get_workspace_dependency_status
-from backend.execution.workspace import WorkspaceError, WorkspaceManager
+from backend.execution.workspace import WorkspaceError, WorkspaceManager, cleanup_workspace_path
 from backend.graph.graph import run_repair_workflow
 from backend.llm.factory import get_llm_provider
 from backend.tools.pytest_runner import TestResult
@@ -765,6 +765,69 @@ def cancel_run(
         "run_id": run_id,
         "status": "cancelled",
         "message": "Repair run cancelled successfully.",
+    }
+
+
+@router.delete(
+    "/{run_id}",
+    summary="Delete a completed repair run and reclaim its isolated workspace",
+)
+def delete_run(
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user: User | None = Depends(get_optional_current_user),
+) -> dict:
+    """Delete a terminal repair run, cascading its iterations/events and orphaned workspace."""
+    run = _get_run_or_404(run_id, db)
+    _check_run_access(run, current_user)
+
+    if run.status in {"running", "pending"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot delete an active repair run. Cancel it first.",
+        )
+
+    target_run_id = run.id
+    project = db.get(Project, run.project_id) if run.project_id else None
+    sibling_runs = (
+        db.query(Run)
+        .filter(Run.project_id == run.project_id, Run.id != target_run_id)
+        .count()
+        if run.project_id
+        else 0
+    )
+
+    ws_to_clean: str | None = None
+    if project is not None and sibling_runs == 0:
+        other_ws_refs = (
+            db.query(Project)
+            .filter(Project.workspace_path == project.workspace_path, Project.id != project.id)
+            .count()
+        )
+        if other_ws_refs == 0 and project.workspace_path:
+            ws_to_clean = project.workspace_path
+
+    db.delete(run)
+    db.flush()
+    if project is not None and sibling_runs == 0:
+        db.delete(project)
+    db.commit()
+
+    workspace_cleaned = False
+    if ws_to_clean:
+        try:
+            workspace_cleaned = cleanup_workspace_path(
+                ws_to_clean,
+                base_dir=settings.workspace_path,
+            )
+        except Exception as exc:
+            logger.warning("Workspace cleanup failed for deleted run %s: %s", target_run_id, exc)
+
+    return {
+        "run_id": target_run_id,
+        "deleted": True,
+        "workspace_cleaned": workspace_cleaned,
+        "message": "Repair run deleted successfully.",
     }
 
 

@@ -110,6 +110,16 @@ class Settings(BaseSettings):
 
     # Execution / Sandbox
     workspace_base_dir: str = "./workspaces"
+    workspace_ttl_hours: float = Field(
+        default=24.0,
+        ge=0.0,
+        description="Hours before inactive on-disk run workspaces are reclaimed (0 disables TTL)",
+    )
+    workspace_cleanup_interval_minutes: int = Field(
+        default=60,
+        ge=0,
+        description="Background sweep interval in minutes for expired workspaces (0 disables loop)",
+    )
     max_iterations: int = 5
     execution_timeout_seconds: int = 120
     pytest_timeout_seconds: int = 60
