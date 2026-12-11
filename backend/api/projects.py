@@ -40,6 +40,11 @@ async def upload_project(
             eff_session_id = "local-development-guest-session"
         else:
             eff_session_id = guest_session_id.strip()
+        if settings.is_production and len(eff_session_id) < 32:
+            raise HTTPException(
+                status_code=401,
+                detail="Guest session IDs must contain at least 32 characters.",
+            )
         eff_name = (guest_name.strip() if (guest_name and guest_name.strip()) else "Guest User")
         guest = db.query(Guest).filter(Guest.session_id == eff_session_id).first()
         if guest is None:
@@ -112,6 +117,11 @@ async def load_demo_project(
             eff_session_id = "local-development-guest-session"
         else:
             eff_session_id = guest_session_id.strip()
+        if settings.is_production and len(eff_session_id) < 32:
+            raise HTTPException(
+                status_code=401,
+                detail="Guest session IDs must contain at least 32 characters.",
+            )
         eff_name = (guest_name.strip() if (guest_name and guest_name.strip()) else "Guest User")
         guest = db.query(Guest).filter(Guest.session_id == eff_session_id).first()
         if guest is None:
