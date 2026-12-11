@@ -162,7 +162,7 @@ def test_stage_timings_and_token_usage_persisted_and_exposed_in_status_and_resul
         assert it0["stage_timings"] is not None
         for stage_key in ("initial_test", "architect", "coder", "pytest", "reviewer"):
             assert stage_key in it0["stage_timings"]
-            assert isinstance(it0["stage_timings"][stage_key], (int, float))
+            assert isinstance(it0["stage_timings"][stage_key], int | float)
             assert it0["stage_timings"][stage_key] >= 0
 
         assert it0["token_usage"]["architect"] == {"prompt_tokens": 400, "completion_tokens": 80, "total_tokens": 480}

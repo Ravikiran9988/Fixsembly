@@ -3,14 +3,24 @@ import { getCurrentUser, loginUser, registerUser, persistGuestIdentity } from '.
 
 const AuthContext = createContext(null);
 
+function createSecureGuestSessionId() {
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error('Secure guest sessions require browser cryptographic randomness.');
+  }
+  const bytes = new Uint8Array(32);
+  globalThis.crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [token, setToken] = useState(() => localStorage.getItem('fixsembly_auth_token'));
   const [guestName, setGuestName] = useState(() => localStorage.getItem('fixsembly_guest_name') || '');
   const [guestSessionId, setGuestSessionId] = useState(() => {
     let sid = localStorage.getItem('fixsembly_guest_session_id');
-    if (!sid) {
-      sid = 'guest-' + Math.random().toString(36).substring(2, 12) + Date.now().toString(36);
+    if (!sid || sid.length < 32) {
+      // Rotate weak legacy IDs created by older releases.
+      sid = createSecureGuestSessionId();
       localStorage.setItem('fixsembly_guest_session_id', sid);
     }
     return sid;

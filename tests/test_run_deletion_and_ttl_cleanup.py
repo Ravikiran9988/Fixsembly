@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import os
 import stat
-import time
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path

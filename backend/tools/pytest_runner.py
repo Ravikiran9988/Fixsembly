@@ -99,6 +99,7 @@ def run_pytest(
         )
 
     import os
+
     from backend.execution.dependencies import ensure_project_environment
 
     resolved_path = project_path.resolve()

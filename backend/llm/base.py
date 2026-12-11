@@ -107,7 +107,7 @@ def normalize_usage(raw: Any) -> dict[str, int] | None:
     prompt_raw = raw.get("prompt_tokens", 0)
     completion_raw = raw.get("completion_tokens", 0)
     total_raw = raw.get("total_tokens", 0)
-    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in (prompt_raw, completion_raw, total_raw)):
+    if any(isinstance(v, bool) or not isinstance(v, int | float) for v in (prompt_raw, completion_raw, total_raw)):
         return None
     prompt_t = max(0, int(prompt_raw))
     completion_t = max(0, int(completion_raw))

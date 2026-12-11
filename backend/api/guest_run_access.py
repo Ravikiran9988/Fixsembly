@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend.database.guest import Guest
 from backend.database.models import Project, Run
+from backend.core.config import settings
 from backend.database.session import SessionLocal
 
 
@@ -38,13 +39,32 @@ class GuestRunAccessMiddleware:
             for k, v in scope.get("headers", [])
         }
 
-        # JWT-authenticated requests are authorized by the existing runs API.
+        # A supplied bearer token is validated by the FastAPI dependency. Invalid
+        # tokens must never fall back to the guest authorization path.
         if headers.get("authorization"):
             await self.app(scope, receive, send)
             return
 
-        guest_session_id = headers.get("x-guest-session-id") or "default-guest-session"
+        guest_session_id = headers.get("x-guest-session-id")
         guest_name = headers.get("x-guest-name") or "Guest User"
+        legacy_local_guest = not guest_session_id and not settings.is_production
+        if settings.is_production and guest_session_id and len(guest_session_id) < 32:
+            await JSONResponse(
+                {"detail": "Guest session IDs must contain at least 32 characters."},
+                status_code=401,
+            )(scope, receive, send)
+            return
+        if not guest_session_id:
+            if settings.is_production:
+                await JSONResponse(
+                    {"detail": "A guest session ID is required."},
+                    status_code=401,
+                    headers={"WWW-Authenticate": "Bearer"},
+                )(scope, receive, send)
+                return
+            # Preserve the historical shared guest only for local development
+            # and test runs. Production always requires an explicit bearer ID.
+            guest_session_id = "local-development-guest-session"
 
         app_obj = scope.get("app")
         from backend.database.session import get_db
@@ -98,7 +118,7 @@ class GuestRunAccessMiddleware:
                     # Let downstream router return 404
                     await self.app(scope, replay_receive, send)
                     return
-                if project.guest_id is not None and project.guest_id != guest.id:
+                if project.user_id is not None or project.guest_id != guest.id:
                     await JSONResponse(
                         {"detail": "You do not have permission to start a repair for this project."},
                         status_code=403,
@@ -116,9 +136,11 @@ class GuestRunAccessMiddleware:
                 if run is None:
                     await self.app(scope, receive, send)
                     return
-                if (
-                    (run.guest_id is not None and run.guest_id != guest.id)
-                    or (run.guest_id is None and run.user_id is not None)
+                allowed_legacy_unowned = (
+                    legacy_local_guest and run.user_id is None and run.guest_id is None
+                )
+                if run.user_id is not None or (
+                    run.guest_id != guest.id and not allowed_legacy_unowned
                 ):
                     await JSONResponse(
                         {"detail": "You do not have permission to access this repair run."},
@@ -142,13 +164,15 @@ class GuestRunAccessMiddleware:
                 except ValueError:
                     limit, offset = 50, 0
 
-                if guest_session_id == "default-guest-session":
-                    query = db.query(Run).filter(
-                        (Run.guest_id == guest.id)
-                        | ((Run.guest_id.is_(None)) & (Run.user_id.is_(None)))
+                # Production guest sessions never see unowned or authenticated-user
+                # runs. Local development retains access to legacy unowned fixtures.
+                query = db.query(Run).filter(Run.user_id.is_(None))
+                if legacy_local_guest:
+                    query = query.filter(
+                        (Run.guest_id == guest.id) | (Run.guest_id.is_(None))
                     )
                 else:
-                    query = db.query(Run).filter(Run.guest_id == guest.id)
+                    query = query.filter(Run.guest_id == guest.id)
                 if path.rstrip("/") == "/api/runs/active":
                     query = query.filter(Run.status.in_(("running", "pending")))
                 else:

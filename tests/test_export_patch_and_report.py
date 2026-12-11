@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from backend.agents.schemas import ArchitecturePlan, CodeChange, ReviewResult
 from backend.core.security import create_access_token, get_password_hash
-from backend.database.models import Base, Iteration, Project, Run, User
+from backend.database.models import Base, Project, Run, User
 from backend.database.persistence import upsert_iteration
 from backend.database.session import get_db
 from backend.execution.workspace import WorkspaceManager
