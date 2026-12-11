@@ -47,7 +47,7 @@ class OpenAICompatibleLLMProvider(BaseLLMProvider):
         model: str | None = None,
         timeout: int | None = None,
     ) -> None:
-        self.api_key = api_key or settings.openai_api_key
+        self.api_key = api_key or settings.effective_openai_api_key()
         self.base_url = (base_url or settings.openai_base_url).rstrip("/")
         self.model = model or settings.openai_model
         self.timeout = timeout or settings.llm_timeout_seconds
@@ -277,8 +277,8 @@ class OpenAICompatibleLLMProvider(BaseLLMProvider):
             raise LLMProviderError(f"Invalid JSON returned by LLM: {exc}") from exc
 
     def is_available(self) -> tuple[bool, str]:
-        if not self.api_key or self.api_key == "your_openai_api_key_here":
-            return False, "OpenAI API key not configured."
+        if not self.api_key or settings.is_placeholder_api_key(self.api_key):
+            return False, "Groq / OpenAI API key not configured."
         try:
             url = f"{self.base_url}/models"
             headers = {"Authorization": f"Bearer {self.api_key}"}

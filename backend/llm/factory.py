@@ -42,7 +42,7 @@ def get_llm_provider(
             settings.ollama_model,
         )
         return OllamaLLMProvider()
-    if name in ("openai", "openai_compatible", "hosted"):
+    if name in ("openai", "openai_compatible", "hosted", "groq"):
         target_model = settings.openai_model
         if role == "architect" and settings.architect_model:
             target_model = settings.architect_model

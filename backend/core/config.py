@@ -59,6 +59,10 @@ class Settings(BaseSettings):
         default="your_openai_api_key_here",
         description="API key for OpenAI-compatible hosted provider",
     )
+    groq_api_key: str = Field(
+        default="",
+        description="Optional Groq API key (used directly or as fallback for OPENAI_API_KEY)",
+    )
     openai_base_url: str = Field(
         default="https://api.groq.com/openai/v1",
         description="Base URL for OpenAI-compatible REST endpoint (Groq)",
@@ -144,13 +148,34 @@ class Settings(BaseSettings):
     def is_debug(self) -> bool:
         return self.debug
 
+    @staticmethod
+    def is_placeholder_api_key(value: str | None) -> bool:
+        clean = (value or "").strip()
+        if not clean:
+            return True
+        lowered = clean.lower()
+        return lowered.startswith("your_") or "placeholder" in lowered
+
+    def effective_openai_api_key(self) -> str:
+        """Resolve a real API key across OPENAI_API_KEY and GROQ_API_KEY."""
+        prefer_groq = self.llm_provider.strip().lower() == "groq"
+        candidates = (
+            (self.groq_api_key, self.openai_api_key)
+            if prefer_groq
+            else (self.openai_api_key, self.groq_api_key)
+        )
+        for key in candidates:
+            if key and not self.is_placeholder_api_key(key):
+                return key.strip()
+        return (self.groq_api_key or self.openai_api_key).strip()
+
     def validate_production_llm_config(self) -> None:
         """Validate production hosted-provider configuration without pinning a model."""
         errors = []
         provider_clean = self.llm_provider.lower()
-        if provider_clean not in ("openai_compatible", "openai", "hosted"):
+        if provider_clean not in ("openai_compatible", "openai", "hosted", "groq"):
             errors.append(
-                f"LLM_PROVIDER must be 'openai_compatible', got {self.llm_provider!r}"
+                f"LLM_PROVIDER must be 'groq' or 'openai_compatible', got {self.llm_provider!r}"
             )
 
         base_clean = self.openai_base_url.rstrip("/")
@@ -160,14 +185,11 @@ class Settings(BaseSettings):
         if not self.openai_model.strip():
             errors.append("OPENAI_MODEL must not be empty")
 
-        if (
-            not self.openai_api_key
-            or self.openai_api_key == "your_openai_api_key_here"
-            or "placeholder" in self.openai_api_key.lower()
-        ):
+        effective_key = self.effective_openai_api_key()
+        if self.is_placeholder_api_key(effective_key):
             errors.append(
                 "OPENAI_API_KEY is missing or invalid placeholder. "
-                "A valid hosted-provider API key is required."
+                "Set OPENAI_API_KEY or GROQ_API_KEY to a valid hosted-provider API key."
             )
 
         for field_name, model_name in (

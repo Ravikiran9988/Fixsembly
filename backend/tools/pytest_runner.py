@@ -23,7 +23,6 @@ from pydantic import BaseModel, Field
 
 from backend.core.config import settings
 from backend.core.logging import get_logger
-from backend.execution.dependencies import ensure_project_environment
 
 logger = get_logger(__name__)
 
@@ -100,6 +99,7 @@ def run_pytest(
         )
 
     import os
+    from backend.execution.dependencies import ensure_project_environment
 
     resolved_path = project_path.resolve()
 
