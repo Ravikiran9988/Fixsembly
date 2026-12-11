@@ -12,9 +12,9 @@ from urllib.parse import parse_qs
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from backend.core.config import settings
 from backend.database.guest import Guest
 from backend.database.models import Project, Run
-from backend.core.config import settings
 from backend.database.session import SessionLocal
 
 
