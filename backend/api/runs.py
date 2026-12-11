@@ -358,6 +358,11 @@ def _execute_baseline_run(
     db: Session,
 ) -> tuple[Run, TestResult, WorkspaceManager]:
     """Create a Run record, reattach workspace, execute baseline pytest, and commit."""
+    try:
+        backend = get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     now = datetime.now(timezone.utc)
     run = Run(
         user_id=user_id,
@@ -390,16 +395,6 @@ def _execute_baseline_run(
         raise HTTPException(status_code=500, detail=f"Workspace not found: {exc}") from exc
 
     _emit_event(db, run.id, "tester", "tool_call", {"tool": "run_pytest"}, iteration=1)
-
-    try:
-        backend = get_execution_backend()
-    except UnsafeLocalExecutionError as exc:
-        run.status = "error"
-        run.finished_at = datetime.now(timezone.utc)
-        run.final_summary = str(exc)
-        _emit_event(db, run.id, "system", "execution_disabled", {"detail": str(exc)})
-        db.commit()
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     result: TestResult = backend.run_pytest(project_path)
 
@@ -662,6 +657,10 @@ def retry_run(
     """Clone the baseline project into a fresh workspace and launch a new repair run."""
     original_run = _get_run_or_404(run_id, db)
     _check_run_access(original_run, current_user)
+    try:
+        get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if original_run.status in {"running", "pending"}:
         raise HTTPException(
