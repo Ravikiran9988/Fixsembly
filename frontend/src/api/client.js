@@ -7,10 +7,10 @@ const configuredBackendUrl = (
   import.meta.env.VITE_BACKEND_URL ||
   import.meta.env.VITE_API_URL ||
   ''
-).trim().replace(/\\/+$/, '');
+).trim().replace(/\/+$/, '');
 
 const BASE_URL = configuredBackendUrl
-  ? (/^https?:\\/\\//i.test(configuredBackendUrl)
+  ? (/^https?:\/\//i.test(configuredBackendUrl)
       ? configuredBackendUrl
       : `https://${configuredBackendUrl}`)
   : '';
