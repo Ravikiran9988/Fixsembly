@@ -98,3 +98,31 @@ def test_authenticated_user_cannot_create_run_for_another_users_project():
 
     assert exc_info.value.status_code == 403
     db.add.assert_not_called()
+
+
+
+def test_invalid_bearer_token_never_falls_back_to_guest_session():
+    client = TestClient(create_app())
+    response = client.get(
+        "/api/runs/nonexistent/status",
+        headers={
+            "Authorization": "Bearer invalid-token",
+            "X-Guest-Session-ID": "a" * 64,
+        },
+    )
+
+    assert response.status_code == 401
+    assert "invalid" in response.json()["detail"].lower()
+
+
+def test_production_guest_run_routes_reject_short_session_ids(monkeypatch):
+    monkeypatch.setattr(settings, "env", "production")
+    monkeypatch.setattr(settings, "validate_production_llm_config", lambda: None)
+    client = TestClient(create_app())
+    response = client.get(
+        "/api/runs/nonexistent/status",
+        headers={"X-Guest-Session-ID": "short-session"},
+    )
+
+    assert response.status_code == 401
+    assert "32 characters" in response.json()["detail"]
