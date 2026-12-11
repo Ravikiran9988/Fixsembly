@@ -1,222 +1,63 @@
-import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, Link, useLocation } from 'react-router-dom';
 import {
   ArrowRight,
+  BookOpen,
   Check,
+  ChevronDown,
   ExternalLink,
+  Loader2,
   Lock,
   Play,
+  RotateCw,
   ShieldCheck,
   Terminal as TerminalIcon,
-  Loader2,
-  BookOpen,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { loadDemoProject } from '../api/projects';
 import { createRun, startRepair } from '../api/runs';
 import { useToast } from '../context/ToastContext';
 import { FixsemblyIcon } from '../assets/logo';
-
-const ASSAY_WELLS = [
-  {
-    id: 'baseline',
-    coord: 'WELL A1 · BASELINE',
-    badge: 'FAIL · EXIT 1',
-    title: 'test_subtract / multiply / divide',
-    summary: 'assert subtract(5, 3) == 2 → 8 (3 failed)',
-    restBorder: 'border-rose-500/40 dark:border-rose-500/45 hover:border-rose-500/75',
-    selectedBorder: 'border-rose-500 dark:border-rose-400 bg-rose-500/[0.06]',
-    badgeClass: 'text-rose-700 dark:text-rose-300 bg-rose-500/10 border-rose-500/35',
-    dotClass: 'bg-rose-500',
-    inspection: {
-      heading: 'Baseline Pytest Tracebacks',
-      status: 'EXIT CODE 1 · 3 FAILED',
-      leftTitle: 'test_calculator.py (Immutable Assertions)',
-      leftLines: [
-        { type: 'ctx', gutter: ' ', text: 'def test_subtract():' },
-        { type: 'del', gutter: '>', text: '    assert subtract(5, 3) == 2   # Actual: 8' },
-        { type: 'ctx', gutter: ' ', text: 'def test_multiply():' },
-        { type: 'del', gutter: '>', text: '    assert multiply(3, 4) == 12  # Actual: 81' },
-        { type: 'ctx', gutter: ' ', text: 'def test_divide():' },
-        { type: 'del', gutter: '>', text: '    with pytest.raises(ValueError): divide(5, 0)' },
-      ],
-      rightTitle: 'OS Subprocess Assessment',
-      rightLines: [
-        { tone: 'muted', text: '$ pytest test_calculator.py -v' },
-        { tone: 'pass', text: 'test_add ............................ PASSED' },
-        { tone: 'fail', text: 'test_subtract ....................... FAILED (AssertionError)' },
-        { tone: 'fail', text: 'test_multiply ....................... FAILED (AssertionError)' },
-        { tone: 'fail', text: 'test_divide ......................... FAILED (ZeroDivisionError)' },
-        { tone: 'summary-fail', text: '3 failed, 1 passed — Routed to Architect Agent' },
-      ],
-    },
-  },
-  {
-    id: 'architect',
-    coord: 'WELL A2 · ARCHITECT',
-    badge: 'TRACED',
-    title: 'calculator.py:15,20,25',
-    summary: 'Read-only trace isolates 3 operator & guard defects',
-    restBorder: 'border-sky-500/40 dark:border-sky-500/45 hover:border-sky-500/75',
-    selectedBorder: 'border-sky-500 dark:border-sky-400 bg-sky-500/[0.06]',
-    badgeClass: 'text-sky-700 dark:text-sky-300 bg-sky-500/10 border-sky-500/35',
-    dotClass: 'bg-sky-500',
-    inspection: {
-      heading: 'Architect Root-Cause Plan',
-      status: 'READ-ONLY · NO FILE WRITES',
-      leftTitle: 'ArchitecturePlan.target_files',
-      leftLines: [
-        { type: 'ctx', gutter: '·', text: 'Target: demo_projects/buggy_calculator/calculator.py' },
-        { type: 'del', gutter: '!', text: 'L17: subtract(a, b) returns a + b instead of a - b' },
-        { type: 'del', gutter: '!', text: 'L22: multiply(a, b) uses a**b exponentiation' },
-        { type: 'del', gutter: '!', text: 'L27: divide(a, b) lacks b == 0 ValueError guard' },
-      ],
-      rightTitle: 'Isolated Role Constraints',
-      rightLines: [
-        { tone: 'info', text: '[Architect] Read-only file tools enabled' },
-        { tone: 'info', text: '[Architect] Mapped calculator.py <- test_calculator.py' },
-        { tone: 'muted', text: '[Architect] Output: typed ArchitecturePlan schema' },
-        { tone: 'pass', text: '[Handoff] Targeted repair plan passed to Coder Agent' },
-      ],
-    },
-  },
-  {
-    id: 'coder',
-    coord: 'WELL B1 · CODER',
-    badge: 'TESTS LOCKED',
-    title: 'test_*.py Immutable',
-    summary: 'Unified patch confined strictly to calculator.py',
-    restBorder: 'border-brand-500/40 dark:border-brand-500/45 hover:border-brand-500/75',
-    selectedBorder: 'border-brand-600 dark:border-brand-400 bg-brand-500/[0.07]',
-    badgeClass: 'text-brand-700 dark:text-brand-300 bg-brand-500/10 border-brand-500/35',
-    dotClass: 'bg-brand-500',
-    inspection: {
-      heading: 'Coder Patch Plate (calculator.py)',
-      status: 'POLICY BOUND · TESTS IMMUTABLE',
-      leftTitle: 'demo_projects/buggy_calculator/calculator.py',
-      leftLines: [
-        { type: 'ctx', gutter: ' ', text: '@@ -15,13 +15,15 @@ def subtract(a: float, b: float):' },
-        { type: 'del', gutter: '-', text: '    return a + b' },
-        { type: 'add', gutter: '+', text: '    return a - b' },
-        { type: 'del', gutter: '-', text: '    return a**b' },
-        { type: 'add', gutter: '+', text: '    return a * b' },
-        { type: 'del', gutter: '-', text: '    return a / b' },
-        { type: 'add', gutter: '+', text: '    if b == 0: raise ValueError("Cannot divide by zero")' },
-        { type: 'add', gutter: '+', text: '    return a / b' },
-      ],
-      rightTitle: 'Anti-Tamper Policy Checks',
-      rightLines: [
-        { tone: 'info', text: 'test_calculator.py write attempt: BLOCKED BY POLICY' },
-        { tone: 'info', text: 'Workspace scope: /workspaces/<id>/buggy_calculator' },
-        { tone: 'pass', text: 'Git diff isolated to 1 source module (calculator.py)' },
-        { tone: 'muted', text: 'Handing workspace to Pytest verification subprocess...' },
-      ],
-    },
-  },
-  {
-    id: 'pytest',
-    coord: 'WELL B2 · PYTEST',
-    badge: 'EXIT 0',
-    title: '4 / 4 Assertions Passed',
-    summary: '0.38s subprocess pass · Reviewer low-risk sign-off',
-    restBorder: 'border-emerald-500/40 dark:border-emerald-500/45 hover:border-emerald-500/75',
-    selectedBorder: 'border-emerald-600 dark:border-emerald-400 bg-emerald-500/[0.06]',
-    badgeClass: 'text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border-emerald-500/35',
-    dotClass: 'bg-emerald-500',
-    inspection: {
-      heading: 'Verified Repair & Reviewer Sign-Off',
-      status: '4 / 4 PASSED · EXIT 0',
-      leftTitle: 'calculator.py — Verified Unified Diff',
-      leftLines: [
-        { type: 'del', gutter: '-', text: '    return a + b    # subtract' },
-        { type: 'add', gutter: '+', text: '    return a - b' },
-        { type: 'del', gutter: '-', text: '    return a**b     # multiply' },
-        { type: 'add', gutter: '+', text: '    return a * b' },
-        { type: 'del', gutter: '-', text: '    return a / b    # divide' },
-        { type: 'add', gutter: '+', text: '    if b == 0: raise ValueError("Cannot divide by zero")' },
-        { type: 'add', gutter: '+', text: '    return a / b' },
-      ],
-      rightTitle: 'OS Subprocess Pytest + Audit',
-      rightLines: [
-        { tone: 'muted', text: '$ pytest test_calculator.py -v' },
-        { tone: 'pass', text: 'test_add ............................ PASSED' },
-        { tone: 'pass', text: 'test_subtract ....................... PASSED' },
-        { tone: 'pass', text: 'test_multiply ....................... PASSED' },
-        { tone: 'pass', text: 'test_divide ......................... PASSED' },
-        { tone: 'summary-pass', text: '4 passed in 0.38s (Exit Code: 0) · Reviewer: Approved' },
-      ],
-    },
-  },
-];
-
-const SEQUENCE_STEPS = [
-  {
-    step: '01',
-    name: 'Ingest Archive',
-    detail: 'Extract failing Python .zip (up to 50 MB) into an isolated ephemeral Git repository.',
-    invariant: 'Path traversal blocked',
-  },
-  {
-    step: '02',
-    name: 'Architect Diagnosis',
-    detail: 'Read-only inspection parses baseline pytest tracebacks into a structured ArchitecturePlan.',
-    invariant: 'Zero file mutations',
-  },
-  {
-    step: '03',
-    name: 'Coder Synthesis',
-    detail: 'Writes surgical unified diffs against source files while test files stay strictly immutable.',
-    invariant: 'test_*.py locked',
-  },
-  {
-    step: '04',
-    name: 'Pytest & Review Gate',
-    detail: 'Authoritative OS subprocess exit code 0 triggers Reviewer regression sign-off and .zip export.',
-    invariant: 'Exit code 0 required',
-  },
-];
-
-const POLICY_SPEC = [
-  {
-    label: 'Ground-Truth Gate',
-    value: 'Subprocess Pytest Exit Code',
-    detail: 'LLMs never declare tests passing. Only an OS subprocess exit code of 0 advances a run to Reviewer approval.',
-  },
-  {
-    label: 'Test File Immutability',
-    value: 'test_*.py & *_test.py Locked',
-    detail: 'Coder tool calls attempting to alter or weaken test assertions are blocked before disk write.',
-  },
-  {
-    label: 'Workspace Containment',
-    value: 'Ephemeral Git Sandboxes',
-    detail: 'All file operations resolve strictly under the run workspace root; relative path escapes fail closed.',
-  },
-  {
-    label: 'Stall Prevention',
-    value: 'Automated Loop Detector',
-    detail: 'Repeated identical failure signatures terminate early to prevent wasted tokens across 1–10 iterations.',
-  },
-];
+import {
+  ASSAY_WELLS,
+  CAPABILITY_ITEMS,
+  FAQ_ITEMS,
+  POLICY_SPEC,
+  STUDIO_PILLARS,
+  WORKFLOW_STAGES,
+} from '../data/landingContent';
 
 export default function Landing({ onOpenAuthModal }) {
   const { user, isGuest, enterAsGuest } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
 
-  const [quickName, setQuickName] = useState('');
   const [selectedWellId, setSelectedWellId] = useState('pytest');
+  const [selectedStudioId, setSelectedStudioId] = useState('inspector');
+  const [brokenScreenshots, setBrokenScreenshots] = useState({});
+  const [openFaqIdx, setOpenFaqIdx] = useState(0);
   const [launchingDemo, setLaunchingDemo] = useState(false);
 
   const activeWell = ASSAY_WELLS.find((w) => w.id === selectedWellId) || ASSAY_WELLS[3];
+  const activeStudio = STUDIO_PILLARS.find((p) => p.id === selectedStudioId) || STUDIO_PILLARS[0];
 
-  const handleQuickStart = (e) => {
-    e?.preventDefault();
+  useEffect(() => {
+    if (!location.hash) return;
+    const id = location.hash.slice(1);
+    const el = document.getElementById(id);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [location.hash]);
+
+  const handleLaunchStudio = (destination = '/overview') => {
     if (!user && !isGuest) {
-      onOpenAuthModal?.('/overview');
+      onOpenAuthModal?.(destination);
       return;
     }
-    navigate('/overview');
+    navigate(destination);
   };
 
   const handleRunDemoDirectly = async () => {
@@ -224,16 +65,20 @@ export default function Landing({ onOpenAuthModal }) {
     setLaunchingDemo(true);
     try {
       if (!user && !isGuest) {
-        await enterAsGuest(quickName.trim() || 'Guest Engineer');
+        await enterAsGuest('Guest Engineer');
       }
       const uploadRes = await loadDemoProject();
       const runRes = await createRun(uploadRes.project_id, 5);
       await startRepair(runRes.run_id);
-      toast.success('Buggy Calculator repair launched');
+      toast.success('Buggy Calculator demo repair launched');
       navigate(`/repair/${runRes.run_id}`);
-    } catch (err) {
-      toast.info('Opening New Repair studio to launch the demo benchmark.');
-      navigate('/repair/new');
+    } catch {
+      toast.info('Opening studio launcher to run the demo benchmark.');
+      if (!user && !isGuest) {
+        onOpenAuthModal?.('/repair/new');
+      } else {
+        navigate('/repair/new');
+      }
     } finally {
       setLaunchingDemo(false);
     }
@@ -242,11 +87,11 @@ export default function Landing({ onOpenAuthModal }) {
   return (
     <div className="bg-[#f4f6fa] dark:bg-[#090d16] text-slate-900 dark:text-slate-100">
       {/* =========================================================
-          FIRST VIEWPORT: DARK-FIELD ASSAY PLATE
+          01 · HERO & SAMPLE VERIFICATION ASSAY MATRIX
          ========================================================= */}
       <section className="border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
         <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 border-x border-slate-200 dark:border-slate-800">
-          {/* Left Dispatch Column */}
+          {/* Left Value Column */}
           <div className="lg:col-span-6 p-6 sm:p-10 lg:p-12 flex flex-col justify-between bg-white dark:bg-[#090d16] lg:border-r border-b lg:border-b-0 border-slate-200 dark:border-slate-800">
             <div>
               <h1 className="font-display text-4xl sm:text-5xl xl:text-[3.5rem] font-extrabold tracking-[-0.03em] leading-[1.02] text-slate-950 dark:text-slate-50 mb-5">
@@ -255,80 +100,56 @@ export default function Landing({ onOpenAuthModal }) {
               </h1>
 
               <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-[54ch] mb-7">
-                Fixsembly runs failing Python repositories through isolated{' '}
-                <span className="font-semibold text-slate-900 dark:text-slate-100">Architect</span>,{' '}
-                <span className="font-semibold text-slate-900 dark:text-slate-100">Coder</span>, and{' '}
-                <span className="font-semibold text-slate-900 dark:text-slate-100">Reviewer</span>{' '}
-                stages gated by real OS subprocess Pytest exit codes—taking code{' '}
+                Stop shipping AI patches that only look right on paper. Fixsembly diagnoses failing Python code, edits source files with tests strictly locked, and requires{' '}
                 <span className="font-semibold text-emerald-700 dark:text-emerald-400 underline decoration-emerald-500/50">
-                  red to green, automatically
-                </span>
-                .
+                  OS subprocess Pytest Exit Code 0
+                </span>{' '}
+                plus an independent regression audit before packaging your fix.
               </p>
 
-              {/* Inline Dispatch Console */}
-              <form onSubmit={handleQuickStart} className="space-y-3 max-w-xl">
-                <div className="flex flex-col sm:flex-row gap-2.5">
-                  <input
-                    type="text"
-                    aria-label="Engineer or team name for guest session"
-                    placeholder={
-                      user
-                        ? user.nickname || user.email
-                        : isGuest
-                        ? 'Guest session active'
-                        : 'Enter engineer name (optional)...'
-                    }
-                    disabled={Boolean(user || isGuest)}
-                    value={user ? user.nickname || user.email : isGuest ? 'Guest session active' : quickName}
-                    onChange={(e) => setQuickName(e.target.value)}
-                    className="flex-1 min-h-[44px] px-3.5 py-2.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-[#0f172a] text-sm text-slate-900 dark:text-slate-100 placeholder-slate-500 dark:placeholder-slate-400 disabled:opacity-70"
-                  />
+              {/* Strict 3-Action Hierarchy */}
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={handleRunDemoDirectly}
+                  disabled={launchingDemo}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition disabled:opacity-60 whitespace-nowrap"
+                >
+                  {launchingDemo ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Play className="h-4 w-4" />
+                  )}
+                  <span>{launchingDemo ? 'Starting Demo...' : 'Run Demo'}</span>
+                </button>
 
-                  <button
-                    type="submit"
-                    className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold transition whitespace-nowrap"
-                  >
-                    <span>Launch Studio</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => handleLaunchStudio('/overview')}
+                  className="min-h-[44px] inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold transition whitespace-nowrap"
+                >
+                  <span>Launch Studio</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
 
-                <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleRunDemoDirectly}
-                    disabled={launchingDemo}
-                    className="min-h-[40px] inline-flex items-center gap-2 px-4 py-2 rounded-md border border-emerald-600/45 dark:border-emerald-500/45 bg-emerald-500/10 hover:bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 text-xs font-sans font-semibold transition disabled:opacity-60"
-                  >
-                    {launchingDemo ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Play className="h-3.5 w-3.5" />
-                    )}
-                    <span>{launchingDemo ? 'Launching Buggy Calculator...' : 'Run Buggy Calculator Demo'}</span>
-                  </button>
-
-                  <Link
-                    to="/docs"
-                    className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-2 text-xs font-sans font-medium text-slate-600 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition"
-                  >
-                    <BookOpen className="h-3.5 w-3.5" />
-                    <span>Architecture Docs</span>
-                  </Link>
-                </div>
-              </form>
+                <Link
+                  to="/docs"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 text-sm font-sans font-medium text-slate-700 dark:text-slate-300 hover:text-slate-950 dark:hover:text-white transition whitespace-nowrap"
+                >
+                  <BookOpen className="h-4 w-4" />
+                  <span>Explore Documentation</span>
+                </Link>
+              </div>
             </div>
 
             <div className="mt-8 pt-4 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-600 dark:text-slate-400 tabular-nums">
-              <span>SPECIMEN: demo_projects/buggy_calculator.zip</span>
-              <span>TRUTH SIGNAL: Pytest OS Exit Code 0</span>
+              <span>GUEST MODE · NO SIGN-UP NEEDED FOR DEMO</span>
+              <span>BENCHMARK: demo_projects/buggy_calculator.zip</span>
             </div>
           </div>
 
-          {/* Right 4-Well Interactive Specimen Matrix with Optical Condenser & SVG Reticle Crosshairs */}
+          {/* Right 4-Well Interactive Sample Specimen Matrix */}
           <div className="lg:col-span-6 p-6 sm:p-8 lg:p-10 dark-field-condenser relative overflow-hidden flex flex-col justify-between">
-            {/* Optical dark-field reticle alignment ticks */}
             <svg
               aria-hidden="true"
               className="pointer-events-none absolute inset-0 w-full h-full text-slate-400/30 dark:text-slate-500/20"
@@ -339,9 +160,11 @@ export default function Landing({ onOpenAuthModal }) {
               <circle cx="50%" cy="53%" r="54" fill="none" stroke="currentColor" strokeWidth="1" />
             </svg>
 
-            <div className="relative z-10 flex items-center justify-between mb-4 text-[11px] font-mono text-slate-600 dark:text-slate-300">
-              <span>VERIFICATION ASSAY PLATE</span>
-              <span className="tabular-nums">SELECT WELL TO INSPECT</span>
+            <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 mb-4 text-[10px] font-mono text-slate-600 dark:text-slate-300">
+              <span className="font-semibold tracking-wider">SAMPLE SPECIMEN · BUGGY CALCULATOR</span>
+              <span className="px-2 py-0.5 rounded border border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-semibold">
+                ILLUSTRATIVE PREVIEW
+              </span>
             </div>
 
             <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-3.5 flex-1">
@@ -385,16 +208,17 @@ export default function Landing({ onOpenAuthModal }) {
         </div>
       </section>
 
-      {/* =========================================================
-          INSPECTION BAY: COHESIVE CODE PLATE + PYTEST TRUTH
-         ========================================================= */}
+      {/* Interactive Sample Inspection Bay */}
       <section className="border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
         <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a]">
           <div className="px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b111e] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 text-xs font-mono">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono">
               <TerminalIcon className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
               <span className="font-semibold text-slate-900 dark:text-slate-100">
                 {activeWell.inspection.heading}
+              </span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                (Sample demonstration · click wells above or Run Demo for live execution)
               </span>
             </div>
             <span
@@ -464,45 +288,242 @@ export default function Landing({ onOpenAuthModal }) {
       </section>
 
       {/* =========================================================
-          VERIFICATION PIPELINE SEQUENCE (SEQUENTIAL LEDGER)
+          02 · HOW FIXSEMBLY WORKS
          ========================================================= */}
-      <section className="border-b border-slate-200 dark:border-slate-800">
+      <section id="how-it-works" className="scroll-mt-14 border-b border-slate-200 dark:border-slate-800">
         <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800">
           <div className="px-6 sm:px-10 py-8 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-end justify-between gap-4">
             <div>
+              <div className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 mb-1.5">
+                02 · How Fixsembly Works
+              </div>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-50">
-                Verification-Gated Repair Loop
+                Four Focused Stages — Never One Model Marking Its Own Homework
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-2xl">
-                Every run moves sequentially through four isolated stages until Pytest returns Exit Code 0 or the loop detector halts stalled retries.
+                Diagnosis, code editing, subprocess testing, and regression review run as separate stages with hard handoff gates.
               </p>
             </div>
-            <Link
-              to="/repair/new"
+            <button
+              type="button"
+              onClick={() => handleLaunchStudio('/repair/new')}
               className="text-xs font-sans font-semibold text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1"
             >
-              <span>Upload your .zip project</span>
+              <span>Start with your own .zip</span>
               <ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
-            {SEQUENCE_STEPS.map((item) => (
-              <div key={item.step} className="p-6 flex flex-col justify-between gap-4">
+            {WORKFLOW_STAGES.map((stage, idx) => (
+              <div key={stage.step} className="p-6 flex flex-col justify-between gap-5 relative">
                 <div>
-                  <div className="text-xs font-mono font-semibold text-brand-600 dark:text-brand-400 mb-2">
-                    STAGE {item.step}
+                  <div className="flex items-center justify-between gap-2 mb-3">
+                    <span className="inline-flex items-center gap-2 text-[11px] font-mono font-semibold text-slate-600 dark:text-slate-300">
+                      <span className={`h-2 w-2 rounded-full ${stage.dotClass}`} aria-hidden="true" />
+                      STAGE {stage.step}
+                    </span>
+                    <span className={`text-[10px] font-mono font-semibold ${stage.accentClass}`}>
+                      {stage.roleTag}
+                    </span>
                   </div>
-                  <h3 className="font-display text-base font-bold text-slate-900 dark:text-slate-100 mb-2">
-                    {item.name}
+                  <h3 className="font-display text-base font-bold text-slate-950 dark:text-slate-50 mb-2 flex items-center justify-between gap-2">
+                    <span>{stage.role}</span>
+                    {idx < WORKFLOW_STAGES.length - 1 && (
+                      <ArrowRight className="hidden lg:inline h-3.5 w-3.5 text-slate-400 dark:text-slate-600 shrink-0" aria-hidden="true" />
+                    )}
                   </h3>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {item.detail}
+                    {stage.summary}
                   </p>
                 </div>
+
                 <div className="pt-3 border-t border-slate-200 dark:border-slate-800 text-[11px] font-mono text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span>{item.invariant}</span>
+                  <span>{stage.boundary}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="px-6 py-3 bg-slate-50 dark:bg-[#0b111e] border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs font-mono text-slate-600 dark:text-slate-300">
+            <div className="flex items-center gap-2">
+              <RotateCw className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+              <span>
+                Non-zero Pytest exit or Reviewer rejection routes fresh failure context back into the next iteration (up to 1–10 configured attempts).
+              </span>
+            </div>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+              Stall detector halts repeated identical failures automatically
+            </span>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================
+          03 · EXPLORE REPAIR STUDIO
+         ========================================================= */}
+      <section id="studio" className="scroll-mt-14 border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800">
+          <div className="px-6 sm:px-10 py-8 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-end justify-between gap-4 bg-white dark:bg-[#0f172a]">
+            <div>
+              <div className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 mb-1.5">
+                03 · Explore Repair Studio
+              </div>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-50">
+                Inspect Every Patch, Assertion, and Audit Verdict
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-2xl">
+                Repair Studio streams live SSE agent progress and preserves complete per-iteration artifacts so nothing runs as a black box.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleLaunchStudio('/overview')}
+              className="text-xs font-sans font-semibold text-brand-600 dark:text-brand-400 hover:underline inline-flex items-center gap-1"
+            >
+              <span>Open Repair Studio</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-slate-200 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
+            {/* Left Interactive Studio Tour Selector */}
+            <div role="tablist" aria-label="Repair Studio capabilities" className="lg:col-span-4 divide-y divide-slate-200 dark:divide-slate-800">
+              {STUDIO_PILLARS.map((pillar) => {
+                const isSelected = pillar.id === activeStudio.id;
+                return (
+                  <button
+                    key={pillar.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isSelected}
+                    onClick={() => setSelectedStudioId(pillar.id)}
+                    className={`w-full text-left p-5 transition flex flex-col gap-1.5 ${
+                      isSelected
+                        ? 'bg-brand-600/[0.07] dark:bg-brand-500/10 border-l-2 border-brand-600 dark:border-brand-400'
+                        : 'hover:bg-slate-50 dark:hover:bg-[#0b111e]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className={`font-display text-sm font-bold ${
+                          isSelected ? 'text-brand-700 dark:text-brand-300' : 'text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
+                        {pillar.label}
+                      </span>
+                      <ArrowRight
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          isSelected ? 'text-brand-600 dark:text-brand-400' : 'text-slate-400 dark:text-slate-600'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                      {pillar.shortDesc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Right Captured Product Viewport + Capabilities Breakdown */}
+            <div className="lg:col-span-8 p-5 sm:p-6 bg-slate-50/70 dark:bg-[#0b111e] flex flex-col justify-between gap-4">
+              <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-[#090d16] overflow-hidden">
+                <div className="px-3.5 py-2 border-b border-slate-800 bg-[#0b111e] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-slate-300">
+                  <span>{activeStudio.caption}</span>
+                  <span className="text-emerald-400">REAL STUDIO CAPTURE</span>
+                </div>
+
+                {!brokenScreenshots[activeStudio.id] ? (
+                  <img
+                    src={activeStudio.screenshot}
+                    alt={`${activeStudio.label} inside Fixsembly Repair Studio`}
+                    loading="lazy"
+                    onError={() =>
+                      setBrokenScreenshots((prev) => ({ ...prev, [activeStudio.id]: true }))
+                    }
+                    className="w-full h-auto block object-cover border-b border-slate-800"
+                  />
+                ) : (
+                  <div className="p-5 font-mono text-xs space-y-2 text-slate-200 bg-[#090d16]">
+                    {activeStudio.previewLines.map((line, i) => (
+                      <div key={i} className="px-3 py-1.5 rounded bg-[#0f172a] border border-slate-800 overflow-x-auto whitespace-pre">
+                        {line}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs text-slate-700 dark:text-slate-300">
+                {activeStudio.highlights.map((item) => (
+                  <li key={item} className="flex items-start gap-2 leading-relaxed">
+                    <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================
+          04 · FEATURES & CAPABILITIES
+         ========================================================= */}
+      <section id="features" className="scroll-mt-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#090d16]">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800">
+          <div className="px-6 sm:px-10 py-8 border-b border-slate-200 dark:border-slate-800">
+            <div className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 mb-1.5">
+              04 · Features & Capabilities
+            </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-slate-950 dark:text-slate-50">
+              Built for Real Python Repositories & Engineering Workflows
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 max-w-2xl">
+              Steer agents cleanly, resolve project dependencies in isolated virtualenvs, track latency/token usage, and export diffs even from partial runs.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 md:divide-x border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a]">
+            {CAPABILITY_ITEMS.slice(0, 3).map((feat) => (
+              <div key={feat.code} className="p-6 flex flex-col justify-between gap-3">
+                <div>
+                  <div className="text-[10px] font-mono font-semibold text-brand-600 dark:text-brand-400 tracking-wider mb-2">
+                    {feat.code}
+                  </div>
+                  <h3 className="font-display text-base font-bold text-slate-950 dark:text-slate-50 mb-1.5">
+                    {feat.title}
+                  </h3>
+                  <p className="text-xs font-medium text-slate-800 dark:text-slate-200 mb-2">
+                    {feat.benefit}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {feat.detail}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 divide-y md:divide-y-0 md:divide-x bg-white dark:bg-[#0f172a]">
+            {CAPABILITY_ITEMS.slice(3, 6).map((feat) => (
+              <div key={feat.code} className="p-6 flex flex-col justify-between gap-3">
+                <div>
+                  <div className="text-[10px] font-mono font-semibold text-brand-600 dark:text-brand-400 tracking-wider mb-2">
+                    {feat.code}
+                  </div>
+                  <h3 className="font-display text-base font-bold text-slate-950 dark:text-slate-50 mb-1.5">
+                    {feat.title}
+                  </h3>
+                  <p className="text-xs font-medium text-slate-800 dark:text-slate-200 mb-2">
+                    {feat.benefit}
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                    {feat.detail}
+                  </p>
                 </div>
               </div>
             ))}
@@ -511,38 +532,48 @@ export default function Landing({ onOpenAuthModal }) {
       </section>
 
       {/* =========================================================
-          SECURITY & BOUNDARY SPECIFICATION TABLE
+          05 · TRUST & VERIFICATION GUARDRAILS
          ========================================================= */}
-      <section className="border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
+      <section id="trust" className="scroll-mt-14 border-b border-slate-200 dark:border-slate-800 bg-[#f4f6fa] dark:bg-[#090d16]">
         <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 grid grid-cols-1 lg:grid-cols-12">
           <div className="lg:col-span-5 p-6 sm:p-8 lg:border-r border-b lg:border-b-0 border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-6">
             <div>
+              <div className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 mb-1.5">
+                05 · Trust & Verification
+              </div>
               <h2 className="font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-50 mb-3">
-                Enforced Execution Guardrails
+                Enforced Runtime Boundaries
               </h2>
               <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                Autonomous repair only earns trust when the patch engine cannot rewrite tests to pass or escape its workspace directory.
+                Autonomous code repair is only trustworthy when the engine cannot fake test assertions, leak sensitive workspace files, or loop indefinitely.
               </p>
             </div>
 
             <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] divide-y divide-slate-200 dark:divide-slate-800 text-xs font-mono">
-              <div className="px-3.5 py-2.5 flex items-center justify-between">
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
                 <span className="text-slate-600 dark:text-slate-400">Test Files</span>
                 <span className="text-brand-700 dark:text-brand-300 font-semibold">Immutable</span>
               </div>
-              <div className="px-3.5 py-2.5 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-400">Sandbox Scope</span>
-                <span className="text-slate-900 dark:text-slate-100">Ephemeral Git Root</span>
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-400">Pass Criterion</span>
+                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Subprocess Exit 0</span>
               </div>
-              <div className="px-3.5 py-2.5 flex items-center justify-between">
-                <span className="text-slate-600 dark:text-slate-400">Pass Signal</span>
-                <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Exit Code 0</span>
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-400">Archive Boundaries</span>
+                <span className="text-slate-900 dark:text-slate-100">50 MB · Traversal Guarded</span>
+              </div>
+              <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                <span className="text-slate-600 dark:text-slate-400">Run Termination</span>
+                <span className="text-amber-700 dark:text-amber-300 font-semibold">Loop + Timeout Cap</span>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-              <Lock className="h-4 w-4 text-brand-600 dark:text-brand-400 shrink-0" />
-              <span>Policies enforced at runtime tool boundary</span>
+            <div className="rounded-md border border-amber-500/35 bg-amber-500/10 p-3.5 text-xs text-amber-950 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <p className="leading-relaxed">
+                <span className="font-semibold">Execution isolation disclosure:</span>{' '}
+                Default local deployments execute uploaded Pytest suites in isolated workspace directories and per-run virtualenvs via host OS subprocesses (<code className="font-mono">LocalExecutionBackend</code>), rather than hardware VM sandboxes. Use <code className="font-mono">DockerExecutionBackend</code> when untrusted multi-tenant container isolation is required.
+              </p>
             </div>
           </div>
 
@@ -550,8 +581,13 @@ export default function Landing({ onOpenAuthModal }) {
             {POLICY_SPEC.map((row) => (
               <div key={row.label} className="p-5 sm:px-8 grid grid-cols-1 sm:grid-cols-12 gap-2 sm:gap-4 items-start">
                 <div className="sm:col-span-4">
-                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">{row.label}</div>
-                  <div className="text-[11px] font-mono text-brand-600 dark:text-brand-400 mt-0.5">{row.value}</div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <Lock className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
+                    <span>{row.label}</span>
+                  </div>
+                  <div className="text-[11px] font-mono text-brand-600 dark:text-brand-400 mt-1">
+                    {row.value}
+                  </div>
                 </div>
                 <p className="sm:col-span-8 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
                   {row.detail}
@@ -563,8 +599,74 @@ export default function Landing({ onOpenAuthModal }) {
       </section>
 
       {/* =========================================================
-          CLOSING LAUNCH & DEVELOPER FOOTER
+          06 · FAQ, DOCUMENTATION & FINAL CTA
          ========================================================= */}
+      <section id="faq" className="scroll-mt-14 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#090d16]">
+        <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 grid grid-cols-1 lg:grid-cols-12">
+          <div className="lg:col-span-5 p-6 sm:p-8 lg:border-r border-b lg:border-b-0 border-slate-200 dark:border-slate-800 flex flex-col justify-between gap-6">
+            <div>
+              <div className="text-[11px] font-mono font-semibold uppercase tracking-wider text-brand-600 dark:text-brand-400 mb-1.5">
+                06 · FAQ & Reference
+              </div>
+              <h2 className="font-display text-2xl font-bold tracking-tight text-slate-950 dark:text-slate-50 mb-3">
+                Common Questions
+              </h2>
+              <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                Everything evaluators ask about supported Python repositories, Guest Mode, failed run exports, and runtime configuration.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <Link
+                to="/docs"
+                className="inline-flex items-center gap-1.5 font-semibold text-brand-600 dark:text-brand-400 hover:underline"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Read Architecture Documentation</span>
+              </Link>
+              <span className="text-slate-400">·</span>
+              <Link
+                to="/health"
+                className="inline-flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300 hover:underline"
+              >
+                <span>Check Engine Health</span>
+              </Link>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7 divide-y divide-slate-200 dark:divide-slate-800 bg-white dark:bg-[#0f172a]">
+            {FAQ_ITEMS.map((item, idx) => {
+              const isOpen = openFaqIdx === idx;
+              return (
+                <div key={item.q}>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenFaqIdx(isOpen ? -1 : idx)}
+                    className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 dark:hover:bg-[#0b111e] transition"
+                  >
+                    <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      {item.q}
+                    </span>
+                    <ChevronDown
+                      className={`h-4 w-4 text-slate-500 dark:text-slate-400 shrink-0 transition-transform duration-150 ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-6 pb-5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed max-w-[68ch]">
+                      {item.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      {/* Final CTA & Developer Footer */}
       <footer className="bg-white dark:bg-[#0b111e]">
         <div className="max-w-7xl mx-auto border-x border-slate-200 dark:border-slate-800 px-6 sm:px-10 py-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -572,16 +674,25 @@ export default function Landing({ onOpenAuthModal }) {
               Ready to watch failing tests turn green?
             </h2>
             <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
-              Start immediately in Guest Mode or inspect the live architecture reference.
+              Run the Buggy Calculator benchmark in one click or enter Repair Studio to upload your own project.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
-              onClick={handleQuickStart}
+              onClick={handleRunDemoDirectly}
+              disabled={launchingDemo}
+              className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition disabled:opacity-60"
+            >
+              <Play className="h-4 w-4" />
+              <span>{launchingDemo ? 'Starting Demo...' : 'Run Demo'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleLaunchStudio('/overview')}
               className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-md bg-brand-600 hover:bg-brand-500 text-white text-sm font-semibold transition"
             >
-              <span>Launch Repair Studio</span>
+              <span>Launch Studio</span>
               <ArrowRight className="h-4 w-4" />
             </button>
             <Link
@@ -602,20 +713,20 @@ export default function Landing({ onOpenAuthModal }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-5">
-            <Link to="/overview" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
-              Overview
-            </Link>
+            <a href="#how-it-works" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
+              How it works
+            </a>
+            <a href="#features" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
+              Features
+            </a>
             <Link to="/docs" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
               Docs
-            </Link>
-            <Link to="/history" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
-              History
             </Link>
             <Link to="/health" className="hover:text-slate-950 dark:hover:text-slate-100 transition">
               Health
             </Link>
             <a
-              href="https://github.com/Ravikiran9988/AegisCode"
+              href="https://github.com/Ravikiran9988/Fixsembly"
               target="_blank"
               rel="noreferrer"
               className="hover:text-slate-950 dark:hover:text-slate-100 transition inline-flex items-center gap-1"

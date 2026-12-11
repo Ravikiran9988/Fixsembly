@@ -15,6 +15,8 @@ import History from './pages/History';
 import Health from './pages/Health';
 import Docs from './pages/Docs';
 
+const PUBLIC_PATHS = new Set(['/', '/docs', '/health']);
+
 function AppLayout() {
   const { user, isGuest, isLoading } = useAuth();
   const location = useLocation();
@@ -24,8 +26,8 @@ function AppLayout() {
   const [pendingDestination, setPendingDestination] = useState('/overview');
 
   const hasWorkspace = Boolean(user || isGuest);
-  const isProtectedPath = location.pathname !== '/';
-  const showSidebar = hasWorkspace;
+  const isProtectedPath = !PUBLIC_PATHS.has(location.pathname);
+  const showSidebar = hasWorkspace && location.pathname !== '/';
 
   const openAuthModal = (destination = '/overview') => {
     setPendingDestination(destination);
@@ -76,20 +78,14 @@ function AppLayout() {
           onCloseMobile={() => setMobileNavOpen(false)}
         />
 
-        <main className={`flex-1 overflow-y-auto ${showSidebar ? 'p-4 sm:p-6 lg:p-8' : ''}`}>
+        <main className={`flex-1 overflow-y-auto ${showSidebar || location.pathname !== '/' ? 'p-4 sm:p-6 lg:p-8' : ''}`}>
           {!hasWorkspace && isProtectedPath ? (
             <Landing onOpenAuthModal={openAuthModal} />
           ) : (
           <Routes>
             <Route
               path="/"
-              element={
-                hasWorkspace ? (
-                  <Overview />
-                ) : (
-                  <Landing onOpenAuthModal={openAuthModal} />
-                )
-              }
+              element={<Landing onOpenAuthModal={openAuthModal} />}
             />
             <Route path="/overview" element={<Overview />} />
             <Route path="/repair/new" element={<NewRepair />} />
