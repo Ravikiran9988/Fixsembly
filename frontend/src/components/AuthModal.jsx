@@ -3,7 +3,7 @@ import { X, Lock, Mail, User, ShieldCheck, ArrowRight, Loader2, RefreshCw } from
 import { useAuth } from '../context/AuthContext';
 import { getSystemHealth } from '../api/auth';
 
-const WAKEUP_SECONDS = 50;
+const WAKEUP_SECONDS = 45;
 
 function formatCountdown(totalSeconds) {
   const s = Math.max(0, Number(totalSeconds) || 0);
