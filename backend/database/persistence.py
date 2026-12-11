@@ -78,7 +78,7 @@ def upsert_iteration(
         if stage_timings is not None:
             merged_timings = dict(it.stage_timings or {})
             for stage_key, val in stage_timings.items():
-                if isinstance(val, (int, float)) and not isinstance(val, bool):
+                if isinstance(val, int | float) and not isinstance(val, bool):
                     merged_timings[stage_key] = round(float(val), 3)
             it.stage_timings = merged_timings
         if token_usage is not None:
