@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
-from backend.database.models import BackgroundJob, Run
+from backend.database.models import BackgroundJob, Run, WorkerHeartbeat
 
 
 ACTIVE_JOB_STATES = ("queued", "running")
@@ -111,6 +111,30 @@ def claim_next_job(
     job.updated_at = now
     db.commit()
     return job.id
+
+
+def heartbeat_worker(db: Session, worker_id: str, active_job_id: str | None = None) -> None:
+    """Record a worker heartbeat for readiness checks and queue observability."""
+    now = datetime.now(timezone.utc)
+    heartbeat = db.get(WorkerHeartbeat, worker_id)
+    if heartbeat is None:
+        heartbeat = WorkerHeartbeat(worker_id=worker_id, last_seen_at=now)
+        db.add(heartbeat)
+    heartbeat.last_seen_at = now
+    heartbeat.active_job_id = active_job_id
+    heartbeat.updated_at = now
+    db.commit()
+
+
+def worker_is_available(db: Session, *, stale_after_seconds: int = 90) -> bool:
+    """Return whether at least one worker has checked in recently."""
+    cutoff = datetime.now(timezone.utc) - timedelta(seconds=stale_after_seconds)
+    return (
+        db.query(WorkerHeartbeat.worker_id)
+        .filter(WorkerHeartbeat.last_seen_at >= cutoff)
+        .first()
+        is not None
+    )
 
 
 def complete_job(db: Session, job_id: str) -> None:
