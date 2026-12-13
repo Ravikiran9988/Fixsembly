@@ -123,6 +123,15 @@ def heartbeat_worker(db: Session, worker_id: str, active_job_id: str | None = No
     heartbeat.last_seen_at = now
     heartbeat.active_job_id = active_job_id
     heartbeat.updated_at = now
+
+    # Renew the active job lease only when this worker still owns the claim.
+    # A stale worker must never be able to extend a job reclaimed by another worker.
+    if active_job_id:
+        job = db.get(BackgroundJob, active_job_id)
+        if job and job.status == "running" and job.locked_by == worker_id:
+            job.locked_at = now
+            job.updated_at = now
+
     db.commit()
 
 
