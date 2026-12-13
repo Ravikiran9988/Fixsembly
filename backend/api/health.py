@@ -64,8 +64,8 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         else False
     )
     execution_ready = (
-        not (settings.is_production and execution_backend == "local")
-        and (not settings.worker_queue_enabled or worker_ready)
+        not settings.is_production
+        or (settings.worker_queue_enabled and worker_ready)
     )
     if settings.worker_queue_enabled and worker_ready:
         execution_message = "Durable worker queue is enabled and at least one worker is online."
