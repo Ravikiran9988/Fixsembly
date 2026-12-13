@@ -13,7 +13,6 @@ from sqlalchemy.orm import Session
 
 from backend.database.models import BackgroundJob, Run, WorkerHeartbeat
 
-
 ACTIVE_JOB_STATES = ("queued", "running")
 
 
