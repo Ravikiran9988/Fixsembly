@@ -12,16 +12,19 @@ Fixsembly analyses failing Python projects, proposes focused source changes, exe
 
 ## Project status and deployment safety
 
-Fixsembly includes a React application, FastAPI API, authentication, project/run history, a multi-agent repair workflow, and local/Docker execution backends. The repository is production-hardened in several important areas, but **the hosted Render blueprint does not currently enable public repair execution**.
+Fixsembly includes a React application, FastAPI API, authentication, project/run history, a multi-agent repair workflow, local/Docker execution backends, and an optional PostgreSQL-backed worker queue. It has production-oriented safeguards, but **the hosted Render blueprint does not currently enable public repair execution**.
 
 The checked-in Render configuration deliberately sets `ENV=production` and `EXECUTION_BACKEND=local`. The API fails closed and returns **HTTP 503 for repair-run creation** until a separately isolated execution service is connected. This prevents untrusted uploaded Python from running inside the public API process.
 
-There are two additional deployment constraints to understand before opening the service to public workloads:
+The optional durable mode stores baseline and repair jobs in PostgreSQL and dispatches them to a separate worker process. The worker uses PostgreSQL row locks to claim jobs, retries failures with bounded backoff, recovers expired leases, and reports a heartbeat that the API exposes through `GET /health`. API and worker must share the same persistent `WORKSPACE_BASE_DIR`.
 
-- The Docker backend requires a reachable Docker daemon and a reviewed sandbox image. A normal Render web service does not provide that execution plane. The sandbox image includes Pytest but does not automatically install arbitrary dependencies from uploaded projects.
-- Repair jobs currently use in-process FastAPI background tasks. A durable queue and separately managed worker are required before promising that long-running jobs survive service restarts or scale-out.
+Important deployment constraints remain:
 
-Do not remove the production execution guard simply to make the Run button work. See [Deployment](docs/DEPLOYMENT.md) for the current deployment model and the requirements for enabling repairs safely.
+- The checked-in Render blueprint does not provision a worker or isolated execution plane. It deliberately keeps `EXECUTION_BACKEND=local` and fails closed with HTTP 503 for repair creation.
+- The optional Compose worker profile uses a privileged Docker-in-Docker service. It is intended for a dedicated, trusted host and private/internal testing—not as a hardened public multi-tenant sandbox. For arbitrary internet uploads, use per-job microVM isolation (for example, gVisor/Kata or a dedicated remote sandbox service) and review the complete threat model first.
+- The sandbox image includes Pytest but does not automatically install arbitrary project dependencies. Dependency installation needs its own reviewed, network-restricted design.
+
+Do not remove the production execution guard simply to make the Run button work. See [Deployment](docs/DEPLOYMENT.md) for the worker setup and remaining public-launch gates.
 
 ## How a repair works
 
@@ -63,6 +66,7 @@ The workflow is bounded by iteration and execution limits. Test files and protec
 - **Retry and history:** retry runs, inspect previous runs, and delete run data.
 - **Patch and report export:** inspect and export patches/reports, including partial-run artefacts where available.
 - **Workspace lifecycle:** bounded uploads, path validation, dependency-isolation support, and expiry cleanup.
+- **Durable jobs:** optional PostgreSQL queue, separate worker process, bounded retries, lease recovery, and worker-readiness heartbeats.
 - **Live UI updates:** Server-Sent Events with REST polling fallback.
 - **Dependency hygiene:** pinned React Router 7 security fixes and a production dependency audit in CI.
 - **Authentication:** account and guest-session flows with ownership checks.
@@ -75,8 +79,8 @@ The workflow is bounded by iteration and execution limits. Test files and protec
 | API | FastAPI, Starlette, Pydantic Settings |
 | Agent orchestration | LangGraph, LangChain |
 | Model access | OpenAI-compatible providers (including Groq), Ollama, and mock provider |
-| Persistence | SQLAlchemy; SQLite for local development and PostgreSQL for hosted deployments |
-| Execution | bounded local subprocess runner for trusted development; optional Docker runner |
+| Persistence | SQLAlchemy; SQLite for local development and PostgreSQL for hosted deployments and durable queue mode |
+| Execution | bounded local subprocess runner for trusted development; hardened Docker runner in the separate worker process |
 | Quality | Pytest, Ruff, Node's built-in test runner, Vite production build |
 
 ## Repository layout
@@ -92,7 +96,8 @@ docs/                    Deployment, evaluation and demo documentation
 scripts/                 Local development and verification helpers
 Dockerfile                Backend container
 Dockerfile.frontend       Nginx-served frontend container
-Dockerfile.sandbox        Minimal Pytest sandbox image
+Dockerfile.sandbox        Minimal non-root Pytest sandbox image
+Dockerfile.worker         Separate worker image with Docker CLI
 docker-compose.yml        Local development stack
 render.yaml               Render blueprint (repair execution disabled by default)
 pyproject.toml            Pytest and Ruff configuration
@@ -103,7 +108,7 @@ pyproject.toml            Pytest and Ruff configuration
 - Python **3.12**
 - Node.js **22** and npm
 - PostgreSQL for shared/hosted deployments (SQLite is suitable for local development)
-- Docker Engine only when using the Docker execution backend
+- Docker Engine only when using the optional isolated worker profile; PostgreSQL is required for durable queue mode
 
 ## Run locally
 
@@ -156,6 +161,28 @@ docker compose up --build
 ```
 
 The compose stack exposes the React frontend on port **3000** and the API on port **8000**. It uses the mock LLM provider for local development. Its local execution setting is intended for trusted projects only.
+
+### Optional durable worker mode
+
+The worker profile uses PostgreSQL for the queue and a shared workspace volume. It starts a separate worker and a private Docker-in-Docker daemon; the API itself is not given Docker daemon access.
+
+For a local, isolated test environment, set these values in `.env`:
+
+```env
+WORKER_QUEUE_ENABLED=true
+EXECUTION_BACKEND=docker
+LLM_PROVIDER=mock
+```
+
+Then run:
+
+```bash
+docker compose --profile execution-worker up --build
+```
+
+Wait for the worker heartbeat to appear in `GET /health` (`worker_ready: true`) before submitting a project. The API returns HTTP 503 rather than accepting new work when no worker is online.
+
+**Security warning:** Docker-in-Docker is privileged and is not a sufficient security boundary for hostile public uploads. Run this profile only on a dedicated trusted host. A public service needs a separately reviewed microVM/gVisor/Kata or remote sandbox plane, per-job resource quotas, durable storage, backups, and operational monitoring. Keep the Render blueprint fail-closed until that infrastructure is deployed and tested.
 
 ## Tests and quality checks
 
