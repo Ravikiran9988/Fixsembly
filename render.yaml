@@ -25,9 +25,7 @@ services:
       - key: LOG_LEVEL
         value: INFO
       - key: DATABASE_URL
-        fromDatabase:
-          name: fixsembly-db
-          property: connectionString
+        sync: false
       - key: WORKSPACE_BASE_DIR
         value: /app/workspaces
       - key: LLM_PROVIDER
@@ -42,29 +40,3 @@ services:
         generateValue: true
       - key: CORS_ORIGINS
         value: "https://fixsembly.com,https://www.fixsembly.com,https://frontend-git-main-kirans-projects-8affbe85.vercel.app,https://fixsembly-frontend.onrender.com,http://localhost:5173"
-
-  # React SPA. VITE_BACKEND_URL is embedded at build time and consumed by
-  # frontend/src/api/client.js; the host is normalized to an HTTPS origin.
-  - type: web
-    name: fixsembly-frontend
-    env: static
-    rootDir: frontend
-    buildCommand: "npm install && npm run build"
-    staticPublishPath: dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
-    envVars:
-      - key: VITE_BACKEND_URL
-        fromService:
-          type: web
-          name: fixsembly-backend
-          property: host
-
-databases:
-  - name: fixsembly-db
-    region: oregon
-    plan: basic-256mb
-    databaseName: fixsembly
-    user: fixsembly
