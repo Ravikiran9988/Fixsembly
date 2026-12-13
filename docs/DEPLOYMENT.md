@@ -64,7 +64,7 @@ Use your hosting provider's secret manager or environment settings. Do not put l
 | `EXECUTION_BACKEND` | Pytest execution engine | `local` only for trusted development; `docker` for the separate worker profile |
 | `WORKER_QUEUE_ENABLED` | Durable job dispatch | `false` on the Render blueprint; `true` only after PostgreSQL + worker + shared storage are online |
 | `WORKER_POLL_SECONDS` | Worker polling interval | Default `2` seconds |
-| `WORKER_LEASE_MINUTES` | Expired job lease recovery | Default `360` minutes; set above the maximum supported run duration |
+| `WORKER_LEASE_MINUTES` | Expired job lease recovery | Default `15` minutes; heartbeats renew active job leases |
 | `VITE_BACKEND_URL` | Frontend API endpoint | Set at frontend build time to the public API origin |
 
 Generate a signing secret locally with:
@@ -114,7 +114,7 @@ The repository now includes a PostgreSQL-backed queue in `backend/jobs.py` and a
 python -m backend.worker
 ```
 
-The API commits baseline/repair jobs to the same database as run state. Workers claim jobs using PostgreSQL `SELECT ... FOR UPDATE SKIP LOCKED`, retry failed jobs with bounded backoff, reclaim expired leases, and publish heartbeats. The API requires a recent heartbeat before it accepts queued work. Queue mode requires PostgreSQL; SQLite is for single-process development/tests only.
+The API commits baseline/repair jobs to the same database as run state. Workers claim jobs using PostgreSQL `SELECT ... FOR UPDATE SKIP LOCKED`, retry failed jobs with bounded backoff, renew active leases from owner heartbeats, reclaim expired leases, and publish readiness heartbeats. The API requires a recent heartbeat before it accepts queued work. Queue mode requires PostgreSQL; SQLite is for single-process development/tests only.
 
 API and worker must share the same persistent `WORKSPACE_BASE_DIR`. If they do not share the same storage, the worker cannot access the uploaded project workspace and its outputs. Preserve this directory across worker restarts and keep its mount path identical in both containers.
 
