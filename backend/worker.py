@@ -111,12 +111,16 @@ def _process_baseline(run_id: str) -> None:
         db.refresh(run)
 
         should_repair = bool(run.repair_requested) and not result.success
-        run.repair_requested = False
-        db.commit()
 
         if should_repair and run.status != "cancelled":
             logger.info("Baseline failed; starting requested repair graph for run %s", run_id)
+            # Keep repair_requested durable until the graph finishes. If this worker
+            # crashes mid-repair, the lease retry must not silently skip the repair.
             _run_graph(db, run, project, workspace)
+
+        db.refresh(run)
+        run.repair_requested = False
+        db.commit()
 
 
 def _process_repair(run_id: str) -> None:
