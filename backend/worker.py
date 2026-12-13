@@ -13,6 +13,8 @@ import threading
 import time
 from datetime import datetime, timezone
 
+from sqlalchemy import update
+
 from backend.core.config import settings
 from backend.core.logging import setup_logging
 from backend.database.init_db import init_db
@@ -72,11 +74,17 @@ def _run_graph(db, run: Run, project: Project, workspace: WorkspaceManager) -> N
             iteration=0,
         )
 
-    run.status = "running"
-    run.started_at = datetime.now(timezone.utc)
-    run.finished_at = None
-    run.final_summary = None
+    started_at = datetime.now(timezone.utc)
+    result = db.execute(
+        update(Run)
+        .where(Run.id == run.id, Run.status != "cancelled")
+        .values(status="running", started_at=started_at, finished_at=None, final_summary=None)
+    )
     db.commit()
+    if result.rowcount != 1:
+        db.refresh(run)
+        return
+    db.refresh(run)
 
     run_repair_workflow(
         run_id=run.id,
@@ -148,13 +156,13 @@ def _process_repair(run_id: str) -> None:
         _run_graph(db, run, project, workspace)
 
 
-def process_job(job_id: str) -> None:
-    """Execute a claimed job and persist completion/retry state."""
+def process_job(job_id: str, worker_id: str) -> None:
+    """Execute a claimed job and persist completion/retry state for its owner."""
     with SessionLocal() as db:
         from backend.database.models import BackgroundJob
 
         job = db.get(BackgroundJob, job_id)
-        if job is None or job.status != "running":
+        if job is None or job.status != "running" or job.locked_by != worker_id:
             return
         run_id = job.run_id
         job_type = job.job_type
@@ -169,14 +177,17 @@ def process_job(job_id: str) -> None:
     except Exception as exc:
         logger.exception("Job %s (%s) failed", job_id, job_type)
         with SessionLocal() as db:
-            permanently_failed = fail_job(db, job_id, exc)
+            permanently_failed = fail_job(db, job_id, exc, worker_id=worker_id)
         if permanently_failed:
             logger.error("Job %s exhausted retries", job_id)
         return
 
     with SessionLocal() as db:
-        complete_job(db, job_id)
-    logger.info("Job %s (%s) completed", job_id, job_type)
+        completed = complete_job(db, job_id, worker_id=worker_id)
+    if completed:
+        logger.info("Job %s (%s) completed", job_id, job_type)
+    else:
+        logger.warning("Worker %s lost ownership of job %s before completion", worker_id, job_id)
 
 
 def _heartbeat_during_job(worker_id: str, job_id: str, stop_event: threading.Event) -> None:
@@ -236,7 +247,7 @@ def run_worker() -> None:
                 )
                 heartbeat_thread.start()
                 try:
-                    process_job(job_id)
+                    process_job(job_id, worker_id)
                 finally:
                     stop_heartbeat.set()
                     heartbeat_thread.join(timeout=2)
