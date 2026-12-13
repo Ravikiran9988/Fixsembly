@@ -15,10 +15,11 @@ from datetime import datetime, timezone
 from backend.core.config import settings
 from backend.core.logging import setup_logging
 from backend.database.models import Event, Iteration, Project, Run
+from backend.database.init_db import init_db
 from backend.database.session import SessionLocal
 from backend.execution import get_execution_backend
 from backend.execution.workspace import WorkspaceManager
-from backend.jobs import claim_next_job, complete_job, fail_job
+from backend.jobs import claim_next_job, complete_job, fail_job, heartbeat_worker
 from backend.llm.factory import get_llm_provider
 
 logger = logging.getLogger("fixsembly.worker")
@@ -181,6 +182,8 @@ def run_worker() -> None:
             "Local host execution is not permitted."
         )
 
+    init_db()
+
     # Fail at startup rather than accepting work the worker cannot safely execute.
     get_execution_backend()
     if settings.is_production:
@@ -197,13 +200,18 @@ def run_worker() -> None:
     while True:
         try:
             with SessionLocal() as db:
+                heartbeat_worker(db, worker_id)
                 job_id = claim_next_job(
                     db,
                     worker_id=worker_id,
                     lease_minutes=settings.worker_lease_minutes,
                 )
+                if job_id:
+                    heartbeat_worker(db, worker_id, active_job_id=job_id)
             if job_id:
                 process_job(job_id)
+                with SessionLocal() as db:
+                    heartbeat_worker(db, worker_id)
             else:
                 time.sleep(settings.worker_poll_seconds)
         except KeyboardInterrupt:
