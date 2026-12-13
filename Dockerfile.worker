@@ -25,4 +25,6 @@ ENV PYTHONUNBUFFERED=1 \
 
 USER 10001:10001
 
-CMD ["python", "-m", "backend.worker"]
+# Build the sandbox image into the same remote daemon the worker will use.
+# This is required when the daemon is a fresh Docker-in-Docker service.
+CMD ["sh", "-c", "docker build -f Dockerfile.sandbox -t \"${DOCKER_IMAGE:-fixsembly-pytest-sandbox:latest}\" . && exec python -m backend.worker"]
