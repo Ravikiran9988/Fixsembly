@@ -85,6 +85,11 @@ def test_active_worker_heartbeat_renews_its_job_lease():
         assert refreshed.locked_by == "worker-a"
         assert refreshed.locked_at > original_lease
         assert refreshed.status == "running"
+
+        renewed_lease = refreshed.locked_at
+        heartbeat_worker(db, "worker-b", active_job_id=job_id)
+        assert refreshed.locked_by == "worker-a"
+        assert refreshed.locked_at == renewed_lease
     finally:
         db.close()
         engine.dispose()
