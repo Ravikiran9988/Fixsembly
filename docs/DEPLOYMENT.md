@@ -20,9 +20,13 @@ PostgreSQL       Hosted LLM API
 Project metadata, runs, iterations and events
 
 Repair execution:
-FastAPI -> isolated execution backend -> Pytest
-             (requires a separate,
-              hardened execution plane)
+FastAPI API -> PostgreSQL job queue -> Worker
+                              |          |
+                              |          v
+                              |     Isolated Pytest containers
+                              |
+                              v
+                       Durable run state
 ```
 
 The React frontend is built with Vite. The API is served by Uvicorn. PostgreSQL is recommended for shared environments; SQLite is intended for local development and tests.
@@ -39,7 +43,7 @@ The checked-in `render.yaml` provisions:
 
 **Repair execution is deliberately disabled in this blueprint.** The API runs with `ENV=production` and `EXECUTION_BACKEND=local`. Production local execution is rejected, so repair-run creation returns HTTP 503 until a separately isolated execution service is integrated. The public UI/API and health endpoint can still be deployed, but do not describe this configuration as a hosted repair service.
 
-The Render web service does not provide a Docker daemon for the optional Docker runner. Do not change `EXECUTION_BACKEND` to `docker` unless the service has a reachable, hardened Docker execution plane and the sandbox image is available there.
+The Render blueprint does not provision the separate worker, shared workspace volume, or Docker execution plane. Keep it fail-closed. Do not change `EXECUTION_BACKEND` to `docker` on Render unless a supported isolated worker/sandbox service has been deployed and verified.
 
 ## 3. Required production configuration
 
@@ -57,7 +61,10 @@ Use your hosting provider's secret manager or environment settings. Do not put l
 | `OPENAI_MODEL` | Default model | Use a provider-supported model identifier |
 | `CORS_ORIGINS` | Browser origin allowlist | Exact frontend origins, comma-separated |
 | `WORKSPACE_BASE_DIR` | Workspace storage | Use a persistent, access-controlled volume |
-| `EXECUTION_BACKEND` | Pytest execution engine | Keep `local` to fail closed until a secure worker is integrated |
+| `EXECUTION_BACKEND` | Pytest execution engine | `local` only for trusted development; `docker` for the separate worker profile |
+| `WORKER_QUEUE_ENABLED` | Durable job dispatch | `false` on the Render blueprint; `true` only after PostgreSQL + worker + shared storage are online |
+| `WORKER_POLL_SECONDS` | Worker polling interval | Default `2` seconds |
+| `WORKER_LEASE_MINUTES` | Expired job lease recovery | Default `360` minutes; set above the maximum supported run duration |
 | `VITE_BACKEND_URL` | Frontend API endpoint | Set at frontend build time to the public API origin |
 
 Generate a signing secret locally with:
@@ -99,19 +106,43 @@ Set the backend's `CORS_ORIGINS` to the exact browser origin serving the SPA. Do
 
 The local backend executes Python in a subprocess on the API host. It is for trusted local development only and is blocked in production.
 
-The optional Docker backend requires a Docker daemon reachable from the API/worker process. Its execution container disables network access, uses a read-only root filesystem and read-only project mount, runs as a non-root user, and applies CPU, memory, and time limits. The provided `Dockerfile.sandbox` contains Python and Pytest only; project dependencies are not automatically installed from uploaded archives.
+### Durable worker queue
+
+The repository now includes a PostgreSQL-backed queue in `backend/jobs.py` and a separate worker entry point:
+
+```bash
+python -m backend.worker
+```
+
+The API commits baseline/repair jobs to the same database as run state. Workers claim jobs using PostgreSQL `SELECT ... FOR UPDATE SKIP LOCKED`, retry failed jobs with bounded backoff, reclaim expired leases, and publish heartbeats. The API requires a recent heartbeat before it accepts queued work. Queue mode requires PostgreSQL; SQLite is for single-process development/tests only.
+
+API and worker must share the same persistent `WORKSPACE_BASE_DIR`. If they do not share the same storage, the worker cannot access the uploaded project workspace and its outputs. Preserve this directory across worker restarts and keep its mount path identical in both containers.
+
+### Docker execution
+
+The separate worker uses the Docker CLI to start ephemeral test containers. The container configuration disables networking, drops Linux capabilities, sets `no-new-privileges`, applies PID/CPU/memory/time limits, uses a read-only root filesystem and read-only project mount, and runs as UID/GID 65534. The sandbox image contains Python and Pytest only; project dependencies are not automatically installed from uploaded archives.
+
+The optional Compose profile uses a private Docker-in-Docker daemon and a shared named workspace volume. Docker-in-Docker is **privileged**. It is useful for isolated development and trusted internal testing on a dedicated host, but must not be treated as a complete hostile-code boundary. For a public multi-tenant service, use a separately reviewed per-job microVM or hardened remote sandbox (for example, gVisor/Kata), with no access to host credentials or internal networks.
+
+### Enable the optional Compose worker
+
+1. Use PostgreSQL and set `WORKER_QUEUE_ENABLED=true`, `EXECUTION_BACKEND=docker`, and a real hosted LLM credential in the secret environment.
+2. Ensure API, worker and Docker daemon containers mount the same `workspaces_data` volume at `/app/workspaces`.
+3. Start the profile with `docker compose --profile execution-worker up --build`.
+4. Confirm `GET /health` reports `worker_ready: true` before submitting work.
+5. Verify baseline execution, repair, cancellation, restart recovery, download/export, and expired-lease retry on the deployed environment.
+
+Do not expose the worker's Docker daemon. The Compose profile does not publish its port. Keep the worker on a dedicated host because its Docker daemon is privileged.
 
 Before enabling public repair execution:
 
-1. Move execution to a dedicated worker or isolated execution service, separate from the API and database.
-2. Use per-job isolation, resource limits, network denial by default, and explicit filesystem mounts.
-3. Add an authenticated, authorization-checked API-to-worker contract.
-4. Ensure untrusted dependency installation cannot reach internal networks or host credentials.
-5. Add job cancellation, timeout enforcement, cleanup, and audit logging.
-6. Replace in-process background tasks with a durable queue and worker model.
-7. Test tenant isolation and malicious-archive cases against the deployed execution environment.
+1. Replace the trusted-host Docker-in-Docker profile with a hardened per-job microVM or remote sandbox for arbitrary user uploads.
+2. Restrict dependency installation to reviewed packages or a controlled wheelhouse; deny access to internal networks and host credentials.
+3. Verify API/worker authorization, tenant isolation, job cancellation, timeout enforcement, cleanup, audit logging, and idempotent recovery.
+4. Provision database backups, persistent workspace storage, monitoring, alerting, and an incident/recovery runbook.
+5. Run security testing against malicious archives, symlinks, resource exhaustion, prompt injection, and sandbox escape scenarios.
 
-The current repository does not yet provide a durable queue/worker integration. FastAPI in-process background tasks may be interrupted by restarts and are not a delivery guarantee.
+The Render blueprint intentionally does not enable queue mode or repair execution. It remains a UI/API preview until an execution plane appropriate for public untrusted uploads has been deployed and verified.
 
 ## 8. Container and local development options
 
@@ -144,7 +175,9 @@ The Docker sandbox image must be available to the machine that runs the Docker e
 - [ ] Hosted LLM provider credentials configured and validated.
 - [ ] Exact CORS origins configured.
 - [ ] Persistent workspace storage and retention policy configured.
-- [ ] Production API does not use local subprocess execution.
-- [ ] Isolated worker, durable queue, cancellation, and resource quotas implemented before enabling public repairs.
+- [ ] Production API does not use local subprocess execution or have Docker daemon access.
+- [ ] PostgreSQL-backed queue, independent worker, shared persistent workspace, leases, retries, and worker readiness verified.
+- [ ] Public uploaded-code execution runs in a reviewed per-job microVM or hardened remote sandbox—not the privileged Compose Docker-in-Docker profile.
+- [ ] Cancellation, resource quotas, dependency controls, tenant isolation, and malicious-archive tests pass.
 - [ ] Monitoring, alerting, incident handling, and backup recovery tested.
 - [ ] Security review and end-to-end tests completed against the deployed configuration.
