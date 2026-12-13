@@ -145,23 +145,55 @@ def worker_is_available(db: Session, *, stale_after_seconds: int = 90) -> bool:
     )
 
 
-def complete_job(db: Session, job_id: str) -> None:
-    job = db.get(BackgroundJob, job_id)
-    if job is None:
-        return
+def complete_job(
+    db: Session,
+    job_id: str,
+    *,
+    worker_id: str | None = None,
+) -> bool:
+    """Complete a job only while this worker still owns its active lease."""
+    job = (
+        db.query(BackgroundJob)
+        .filter(BackgroundJob.id == job_id)
+        .with_for_update()
+        .first()
+    )
+    if job is None or job.status != "running":
+        db.rollback()
+        return False
+    if worker_id is not None and job.locked_by != worker_id:
+        db.rollback()
+        return False
+
     job.status = "completed"
     job.locked_at = None
     job.locked_by = None
     job.last_error = None
     job.updated_at = datetime.now(timezone.utc)
     db.commit()
+    return True
 
 
-def fail_job(db: Session, job_id: str, error: Exception | str) -> bool:
-    """Schedule a bounded retry; return True when the job is permanently failed."""
-    job = db.get(BackgroundJob, job_id)
-    if job is None:
-        return True
+def fail_job(
+    db: Session,
+    job_id: str,
+    error: Exception | str,
+    *,
+    worker_id: str | None = None,
+) -> bool:
+    """Schedule a bounded retry; return True only when the owned job is terminal."""
+    job = (
+        db.query(BackgroundJob)
+        .filter(BackgroundJob.id == job_id)
+        .with_for_update()
+        .first()
+    )
+    if job is None or job.status != "running":
+        db.rollback()
+        return False
+    if worker_id is not None and job.locked_by != worker_id:
+        db.rollback()
+        return False
 
     now = datetime.now(timezone.utc)
     job.last_error = str(error)[:4000]
