@@ -59,7 +59,7 @@ def claim_next_job(
     db: Session,
     *,
     worker_id: str | None = None,
-    lease_minutes: int = 360,
+    lease_minutes: int = 15,
 ) -> str | None:
     """Reclaim expired leases and atomically claim the oldest available job."""
     now = datetime.now(timezone.utc)
