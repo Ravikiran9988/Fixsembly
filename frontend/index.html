@@ -26,27 +26,31 @@
     <!-- Apply the saved theme before React renders to prevent a flash.
          Existing browsers are migrated from the old dark default to light once. -->
     <script>
-      (function() {
+      (function () {
+        var root = document.documentElement;
         function applyTheme(theme) {
-          var root = document.documentElement;
           root.classList.toggle('dark', theme === 'dark');
           root.classList.toggle('light', theme !== 'dark');
           root.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
         }
 
         try {
-          var q = new URLSearchParams(window.location.search).get('theme');
-          var t = (q === 'light' || q === 'dark') ? q : localStorage.getItem('fixsembly_theme');
-          if (t === 'light') {
-            document.documentElement.classList.remove('dark');
-            document.documentElement.classList.add('light');
-            document.documentElement.style.colorScheme = 'light';
-          } else {
-            theme = localStorage.getItem(themeKey) || 'light';
+          var queryTheme = new URLSearchParams(window.location.search).get('theme');
+          var theme = queryTheme === 'light' || queryTheme === 'dark' ? queryTheme : null;
+
+          if (!theme) {
+            var version = localStorage.getItem('fixsembly_theme_version');
+            if (version !== '2') {
+              theme = 'light';
+              localStorage.setItem('fixsembly_theme', 'light');
+              localStorage.setItem('fixsembly_theme_version', '2');
+            } else {
+              theme = localStorage.getItem('fixsembly_theme') === 'dark' ? 'dark' : 'light';
+            }
           }
 
           applyTheme(theme);
-        } catch (e) {
+        } catch (error) {
           applyTheme('light');
         }
       })();
