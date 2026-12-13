@@ -41,7 +41,7 @@ services:
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: "https://fixsembly.com,https://www.fixsembly.com,https://fixsembly-frontend.onrender.com,http://localhost:5173"
+        value: "https://fixsembly.com,https://www.fixsembly.com,https://frontend-git-main-kirans-projects-8affbe85.vercel.app,https://fixsembly-frontend.onrender.com,http://localhost:5173"
 
   # React SPA. VITE_BACKEND_URL is embedded at build time and consumed by
   # frontend/src/api/client.js; the host is normalized to an HTTPS origin.
