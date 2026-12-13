@@ -56,15 +56,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.openai_model,
         )
     if production:
-        if settings.execution_backend == "docker":
+        if settings.worker_queue_enabled:
+            if settings.execution_backend != "docker":
+                raise RuntimeError(
+                    "WORKER_QUEUE_ENABLED requires EXECUTION_BACKEND=docker in production."
+                )
+            # The API never receives Docker daemon access. The independent worker
+            # validates its Docker endpoint and executes restricted per-job containers.
+            logger.info(
+                "Durable repair queue enabled; execution is delegated to the isolated worker."
+            )
+        elif settings.execution_backend == "docker":
             from backend.execution.docker import DockerExecutionBackend
 
             DockerExecutionBackend()
             logger.info("Production Docker sandbox validated successfully")
         else:
             # Keep health and account services online, but fail closed for repairs.
-            # The execution factory returns HTTP 503 until a separate sandbox worker
-            # is configured; a Render web service must never run uploaded code locally.
             logger.error(
                 "Unsafe local execution is disabled in production. "
                 "Repair requests will return HTTP 503 until an isolated worker is configured."
