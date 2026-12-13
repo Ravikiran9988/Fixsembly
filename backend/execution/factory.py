@@ -32,6 +32,12 @@ def get_execution_backend() -> ExecutionBackend:
     is unavailable, this function raises ``DockerNotAvailable``.
     It does NOT silently fall back to local host execution in production.
     """
+    if settings.is_production and not settings.worker_queue_enabled:
+        raise UnsafeLocalExecutionError(
+            "Production execution must be dispatched through the durable worker queue. "
+            "Set WORKER_QUEUE_ENABLED=true and configure a separate isolated worker."
+        )
+
     use_docker = (
         settings.execution_backend == "docker"
         or settings.use_docker_sandbox

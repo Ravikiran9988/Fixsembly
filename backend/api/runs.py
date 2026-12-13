@@ -22,6 +22,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 from starlette.responses import Response, StreamingResponse
 
@@ -36,6 +37,7 @@ from backend.execution.dependencies import get_workspace_dependency_status
 from backend.execution.factory import UnsafeLocalExecutionError
 from backend.execution.workspace import WorkspaceError, WorkspaceManager, cleanup_workspace_path
 from backend.graph.graph import run_repair_workflow
+from backend.jobs import enqueue_job, worker_is_available
 from backend.llm.factory import get_llm_provider
 from backend.tools.pytest_runner import TestResult
 
@@ -356,6 +358,7 @@ def _execute_baseline_run(
     user_id: str | None,
     guest_id: str | None,
     db: Session,
+    run_record: Run | None = None,
 ) -> tuple[Run, TestResult, WorkspaceManager]:
     """Create a Run record, reattach workspace, execute baseline pytest, and commit."""
     try:
@@ -364,7 +367,7 @@ def _execute_baseline_run(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     now = datetime.now(timezone.utc)
-    run = Run(
+    run = run_record or Run(
         user_id=user_id,
         guest_id=guest_id,
         project_id=project.id,
@@ -374,7 +377,16 @@ def _execute_baseline_run(
         custom_instructions=custom_instructions,
         started_at=now,
     )
-    db.add(run)
+    if run_record is not None:
+        run.status = "running"
+        run.max_iterations = max_iterations
+        run.current_iteration = 1
+        run.custom_instructions = custom_instructions
+        run.started_at = now
+        run.finished_at = None
+        run.final_summary = None
+    else:
+        db.add(run)
     db.flush()
 
     _emit_event(db, run.id, "system", "run_started", {"project_id": project.id})
@@ -449,13 +461,22 @@ def _execute_baseline_run(
         iteration=1,
     )
 
-    run.status = "passed" if result.success else "failed"
-    run.finished_at = datetime.now(timezone.utc)
-    run.final_summary = (
-        f"Initial test run: {result.passed} passed, {result.failed} failed"
-        + (" — all tests pass!" if result.success else " — failures detected")
+    # Cancellation can arrive while pytest is running in the worker. Use a
+    # conditional update so the baseline result never overwrites "cancelled".
+    db.execute(
+        update(Run)
+        .where(Run.id == run.id, Run.status != "cancelled")
+        .values(
+            status="passed" if result.success else "failed",
+            finished_at=datetime.now(timezone.utc),
+            final_summary=(
+                f"Initial test run: {result.passed} passed, {result.failed} failed"
+                + (" — all tests pass!" if result.success else " — failures detected")
+            ),
+        )
     )
     db.commit()
+    db.refresh(run)
     return run, result, workspace
 
 
@@ -577,6 +598,47 @@ def create_run(
     guest_id = project.guest_id if current_user is None else None
     user_id = current_user.id if current_user else None
 
+    if settings.worker_queue_enabled:
+        if not worker_is_available(db):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No repair worker is available. Start the Fixsembly worker and retry.",
+            )
+        if settings.is_production and settings.execution_backend != "docker":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Production repair jobs require the isolated Docker worker backend.",
+            )
+        run = Run(
+            user_id=user_id,
+            guest_id=guest_id,
+            project_id=project.id,
+            status="pending",
+            max_iterations=body.max_iterations,
+            current_iteration=0,
+            custom_instructions=cleaned_instructions,
+        )
+        db.add(run)
+        db.flush()
+        _emit_event(
+            db, run.id, "system", "run_queued",
+            {"project_id": project.id, "job_type": "baseline"},
+        )
+        enqueue_job(db, run_id=run.id, job_type="baseline")
+        db.commit()
+        return RunResponse(
+            run_id=run.id,
+            project_id=run.project_id,
+            status=run.status,
+            max_iterations=run.max_iterations,
+            current_iteration=run.current_iteration,
+            created_at=run.created_at.isoformat(),
+            started_at=None,
+            finished_at=None,
+            custom_instructions=run.custom_instructions,
+            initial_test_results=None,
+        )
+
     run, result, _ = _execute_baseline_run(
         project=project,
         max_iterations=body.max_iterations,
@@ -617,6 +679,68 @@ def start_repair_loop(
     """
     run = _get_run_or_404(run_id, db)
     _check_run_access(run, current_user)
+
+    if settings.worker_queue_enabled:
+        if not worker_is_available(db):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No repair worker is available. Start the Fixsembly worker and retry.",
+            )
+        if settings.is_production and settings.execution_backend != "docker":
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Production repair jobs require the isolated Docker worker backend.",
+            )
+        has_baseline = (
+            db.query(Iteration)
+            .filter(Iteration.run_id == run.id, Iteration.iteration_number == 1)
+            .first()
+        )
+        if run.status == "pending" or (run.status == "running" and has_baseline is None):
+            run.repair_requested = True
+            _emit_event(
+                db, run.id, "system", "repair_queued",
+                {"job_type": "repair", "waiting_for": "baseline"},
+            )
+            db.commit()
+            return {
+                "run_id": run.id,
+                "status": "pending",
+                "message": "Repair request recorded; the worker will start it after baseline assessment.",
+            }
+        if run.status in {"passed", "already_passing"}:
+            return {
+                "run_id": run.id,
+                "status": run.status,
+                "message": "Baseline tests already pass; no repair iteration is required.",
+            }
+        if run.status == "running":
+            return {
+                "run_id": run.id,
+                "status": "running",
+                "message": "This run is already being processed by a worker.",
+            }
+        if run.status not in {"failed", "stalled", "partially_repaired", "reviewer_rejected", "test_error", "timeout"}:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Run cannot be repaired from status {run.status!r}.",
+            )
+        run.status = "pending"
+        run.finished_at = None
+        run.started_at = None
+        run.repair_requested = False
+        enqueue_job(db, run_id=run.id, job_type="repair")
+        _emit_event(
+            db, run.id, "system", "repair_queued",
+            {"job_type": "repair"},
+        )
+        db.commit()
+        return {
+            "run_id": run.id,
+            "status": "pending",
+            "message": "Durable repair job queued for the isolated worker.",
+        }
+
     try:
         get_execution_backend()
     except UnsafeLocalExecutionError as exc:
@@ -657,10 +781,21 @@ def retry_run(
     """Clone the baseline project into a fresh workspace and launch a new repair run."""
     original_run = _get_run_or_404(run_id, db)
     _check_run_access(original_run, current_user)
-    try:
-        get_execution_backend()
-    except UnsafeLocalExecutionError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not settings.worker_queue_enabled:
+        try:
+            get_execution_backend()
+        except UnsafeLocalExecutionError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    elif settings.is_production and settings.execution_backend != "docker":
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Production retries require the isolated Docker worker backend.",
+        )
+    if settings.worker_queue_enabled and not worker_is_available(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No repair worker is available. Start the Fixsembly worker and retry.",
+        )
 
     if original_run.status in {"running", "pending"}:
         raise HTTPException(
@@ -702,6 +837,38 @@ def retry_run(
         guest_id=owner_guest_id,
         db=db,
     )
+
+    if settings.worker_queue_enabled:
+        new_run = Run(
+            user_id=owner_user_id,
+            guest_id=owner_guest_id,
+            project_id=cloned_project.id,
+            status="pending",
+            max_iterations=eff_max,
+            current_iteration=0,
+            custom_instructions=eff_instructions,
+            repair_requested=True,
+        )
+        db.add(new_run)
+        db.flush()
+        _emit_event(
+            db, new_run.id, "system", "run_queued",
+            {"project_id": cloned_project.id, "job_type": "baseline", "repair_requested": True},
+        )
+        enqueue_job(db, run_id=new_run.id, job_type="baseline")
+        db.commit()
+        return RunResponse(
+            run_id=new_run.id,
+            project_id=new_run.project_id,
+            status=new_run.status,
+            max_iterations=new_run.max_iterations,
+            current_iteration=new_run.current_iteration,
+            created_at=new_run.created_at.isoformat(),
+            started_at=None,
+            finished_at=None,
+            custom_instructions=new_run.custom_instructions,
+            initial_test_results=None,
+        )
 
     new_run, result, workspace = _execute_baseline_run(
         project=cloned_project,

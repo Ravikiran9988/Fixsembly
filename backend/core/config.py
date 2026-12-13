@@ -136,6 +136,12 @@ class Settings(BaseSettings):
     use_docker_sandbox: bool = False
     docker_image: str = "fixsembly-pytest-sandbox:latest"
     execution_backend: Literal["local", "docker"] = "local"
+    worker_queue_enabled: bool = Field(
+        default=False,
+        description="Dispatch baseline and repair jobs to a separate durable worker process",
+    )
+    worker_poll_seconds: float = Field(default=2.0, ge=0.25, le=30.0)
+    worker_lease_minutes: int = Field(default=15, ge=5, le=1440)
 
     # Upload / File limits
     max_upload_size_mb: int = 50

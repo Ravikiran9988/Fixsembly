@@ -39,6 +39,9 @@ def init_db() -> None:
 
         if "runs" in tables:
             _add_column_if_missing(
+                conn, "runs", "repair_requested", "ALTER TABLE runs ADD COLUMN repair_requested BOOLEAN DEFAULT FALSE NOT NULL", inspector
+            )
+            _add_column_if_missing(
                 conn, "runs", "user_id", "ALTER TABLE runs ADD COLUMN user_id VARCHAR(255)", inspector
             )
             _add_column_if_missing(

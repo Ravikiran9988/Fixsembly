@@ -48,7 +48,7 @@ def test_production_never_uses_the_local_uploaded_code_runner(monkeypatch):
     monkeypatch.setattr(settings, "execution_backend", "local")
     monkeypatch.setattr(settings, "use_docker_sandbox", False)
 
-    with pytest.raises(UnsafeLocalExecutionError, match="disabled"):
+    with pytest.raises(UnsafeLocalExecutionError, match="durable worker queue"):
         get_execution_backend()
 
 

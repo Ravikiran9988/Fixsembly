@@ -49,6 +49,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting %s v%s", settings.app_name, settings.app_version)
     production = settings.is_production
     strict_llm = os.environ.get("STRICT_LLM_VALIDATION") == "true"
+    if settings.worker_queue_enabled and not settings.database_url.startswith(
+        ("postgres://", "postgresql://", "postgresql+")
+    ):
+        raise RuntimeError("The durable worker queue requires PostgreSQL; SQLite is local-test only.")
     if production or strict_llm:
         settings.validate_production_llm_config()
         logger.info(
@@ -56,18 +60,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings.openai_model,
         )
     if production:
-        if settings.execution_backend == "docker":
-            from backend.execution.docker import DockerExecutionBackend
-
-            DockerExecutionBackend()
-            logger.info("Production Docker sandbox validated successfully")
+        if settings.worker_queue_enabled:
+            if settings.execution_backend != "docker":
+                raise RuntimeError(
+                    "WORKER_QUEUE_ENABLED requires EXECUTION_BACKEND=docker in production."
+                )
+            # The API never receives Docker daemon access. The independent worker
+            # validates its Docker endpoint and executes restricted per-job containers.
+            logger.info(
+                "Durable repair queue enabled; execution is delegated to the isolated worker."
+            )
         else:
-            # Keep health and account services online, but fail closed for repairs.
-            # The execution factory returns HTTP 503 until a separate sandbox worker
-            # is configured; a Render web service must never run uploaded code locally.
+            # Production execution is never run as an API background task. The API
+            # has no Docker daemon access and remains available for account/health
+            # operations while repair creation fails closed.
             logger.error(
-                "Unsafe local execution is disabled in production. "
-                "Repair requests will return HTTP 503 until an isolated worker is configured."
+                "Production repair execution is disabled. Enable WORKER_QUEUE_ENABLED "
+                "and deploy an isolated worker before accepting repair jobs."
             )
 
     init_db()

@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from backend.core.config import settings
 from backend.database.session import get_db
+from backend.jobs import worker_is_available
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ class HealthResponse(BaseModel):
     execution_backend: str
     execution_ready: bool
     execution_message: str
+    worker_ready: bool
 
 
 @router.get("/health", response_model=HealthResponse, summary="Health check")
@@ -49,6 +51,7 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         db.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
         logger.exception("Health check could not reach the configured database")
+        db.rollback()
         db_status = "unavailable"
 
     overall = "ok" if db_status == "connected" else "degraded"
@@ -56,12 +59,23 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         "docker" if settings.execution_backend == "docker" or settings.use_docker_sandbox
         else "local"
     )
-    execution_ready = not (settings.is_production and execution_backend == "local")
-    execution_message = (
-        "Configured execution backend. Docker readiness is checked at service startup."
-        if execution_ready
-        else "Repair execution is disabled in production until a separately isolated worker is configured."
+    worker_ready = (
+        db_status == "connected"
+        and settings.worker_queue_enabled
+        and worker_is_available(db)
     )
+    execution_ready = (
+        not settings.is_production
+        or (settings.worker_queue_enabled and worker_ready)
+    )
+    if settings.worker_queue_enabled and worker_ready:
+        execution_message = "Durable worker queue is enabled and at least one worker is online."
+    elif settings.worker_queue_enabled:
+        execution_message = "Worker queue is enabled but no worker heartbeat has been seen recently."
+    elif settings.is_production and execution_backend == "local":
+        execution_message = "Repair execution is disabled in production until an isolated worker is configured."
+    else:
+        execution_message = "Configured execution backend. Docker readiness is checked by the worker or service at startup."
 
     return HealthResponse(
         status=overall,
@@ -73,4 +87,5 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         execution_backend=execution_backend,
         execution_ready=execution_ready,
         execution_message=execution_message,
+        worker_ready=worker_ready,
     )
