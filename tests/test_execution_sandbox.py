@@ -164,3 +164,29 @@ def test_llm_provider_extra_kwargs_resilience():
             custom_option="val",
         )
         assert output == "ok"
+
+
+def test_docker_backend_applies_least_privilege_container_flags(tmp_path: Path):
+    """Uploaded code runs without network, extra capabilities, or writable project files."""
+    project = tmp_path / "project"
+    project.mkdir()
+
+    with patch.object(DockerExecutionBackend, "_check_docker"):
+        with patch("backend.execution.docker.subprocess.run") as docker_run:
+            docker_run.return_value = MagicMock(
+                returncode=0,
+                stdout="1 passed in 0.01s",
+                stderr="",
+            )
+            backend = DockerExecutionBackend()
+            result = backend.run_pytest(project)
+
+    command = docker_run.call_args.args[0]
+    assert result.success is True
+    assert "--network" in command and command[command.index("--network") + 1] == "none"
+    assert "--cap-drop" in command and command[command.index("--cap-drop") + 1] == "ALL"
+    assert "--security-opt" in command and "no-new-privileges:true" in command
+    assert "--pids-limit" in command and command[command.index("--pids-limit") + 1] == "64"
+    assert "--read-only" in command
+    assert "--user" in command and command[command.index("--user") + 1] == "65534:65534"
+    assert f"{project.resolve()}:/project:ro" in command
