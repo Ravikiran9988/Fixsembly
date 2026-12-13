@@ -31,6 +31,8 @@ def _run_graph(db, run: Run, project: Project, workspace: WorkspaceManager) -> N
     from backend.api.runs import _emit_event, _workspace_id_from_project
     from backend.graph.graph import run_repair_workflow
 
+    # Refresh in case the user cancelled after the caller loaded the run.
+    db.refresh(run)
     if run.status == "cancelled":
         return
 
