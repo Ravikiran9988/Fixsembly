@@ -60,9 +60,9 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         else "local"
     )
     worker_ready = (
-        worker_is_available(db)
-        if settings.worker_queue_enabled
-        else False
+        db_status == "connected"
+        and settings.worker_queue_enabled
+        and worker_is_available(db)
     )
     execution_ready = (
         not settings.is_production
