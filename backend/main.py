@@ -70,16 +70,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             logger.info(
                 "Durable repair queue enabled; execution is delegated to the isolated worker."
             )
-        elif settings.execution_backend == "docker":
-            from backend.execution.docker import DockerExecutionBackend
-
-            DockerExecutionBackend()
-            logger.info("Production Docker sandbox validated successfully")
         else:
-            # Keep health and account services online, but fail closed for repairs.
+            # Production execution is never run as an API background task. The API
+            # has no Docker daemon access and remains available for account/health
+            # operations while repair creation fails closed.
             logger.error(
-                "Unsafe local execution is disabled in production. "
-                "Repair requests will return HTTP 503 until an isolated worker is configured."
+                "Production repair execution is disabled. Enable WORKER_QUEUE_ENABLED "
+                "and deploy an isolated worker before accepting repair jobs."
             )
 
     init_db()
