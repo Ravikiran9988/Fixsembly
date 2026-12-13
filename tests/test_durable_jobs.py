@@ -69,6 +69,27 @@ def test_worker_claims_oldest_job_once():
         engine.dispose()
 
 
+def test_active_worker_heartbeat_renews_its_job_lease():
+    engine, db = _session()
+    try:
+        _seed_run(db)
+        job = enqueue_job(db, run_id="run-1", job_type="baseline")
+        db.commit()
+        job_id = claim_next_job(db, worker_id="worker-a")
+        claimed = db.get(type(job), job_id)
+        original_lease = claimed.locked_at
+
+        heartbeat_worker(db, "worker-a", active_job_id=job_id)
+
+        refreshed = db.get(type(job), job_id)
+        assert refreshed.locked_by == "worker-a"
+        assert refreshed.locked_at > original_lease
+        assert refreshed.status == "running"
+    finally:
+        db.close()
+        engine.dispose()
+
+
 def test_worker_heartbeat_is_visible_to_api_readiness():
     engine, db = _session()
     try:
