@@ -187,6 +187,8 @@ def run_worker() -> None:
     setup_logging()
     if not settings.worker_queue_enabled:
         raise RuntimeError("WORKER_QUEUE_ENABLED must be true to start the worker")
+    if not settings.database_url.startswith(("postgres://", "postgresql://", "postgresql+")):
+        raise RuntimeError("The durable worker queue requires PostgreSQL.")
     if settings.is_production and settings.execution_backend != "docker":
         raise RuntimeError(
             "Production workers require EXECUTION_BACKEND=docker. "
