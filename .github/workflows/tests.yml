@@ -54,6 +54,10 @@ jobs:
       - name: Compile Python packages
         run: python -m compileall -q backend frontend_legacy
 
+      - name: Inspect queue import autofix (temporary diagnostic)
+        run: python -m ruff check --fix --diff backend/jobs.py
+        continue-on-error: true
+
       - name: Lint Python
         run: python -m ruff check backend/ frontend_legacy/ tests/
 
