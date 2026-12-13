@@ -128,11 +128,15 @@ class DockerExecutionBackend(ExecutionBackend):
             "--memory", self._memory_limit,            # memory cap
             "--memory-swap", self._memory_limit,       # disable swap
             "--cpu-quota", str(self._cpu_quota),       # CPU cap
+            "--pids-limit", "64",                     # prevent process exhaustion
+            "--cap-drop", "ALL",                      # no ambient Linux capabilities
+            "--security-opt", "no-new-privileges:true",
+            "--ipc", "private",
             "--read-only",                             # immutable root FS
-            "--tmpfs", "/tmp:size=64m",                # writable tmp
+            "--tmpfs", "/tmp:rw,noexec,nosuid,nodev,size=64m",
             "-e", "PYTHONDONTWRITEBYTECODE=1",
             "-e", "PYTHONUNBUFFERED=1",
-            "--user", "nobody",                        # non-root
+            "--user", "65534:65534",                  # unprivileged nobody UID/GID
             "--volume", f"{project_path.resolve()}:/project:ro",  # read-only project mount
             "--workdir", "/project",
             "--stop-timeout", str(effective_timeout),
