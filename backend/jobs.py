@@ -9,8 +9,9 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from backend.database.models import BackgroundJob, Run, WorkerHeartbeat
 from sqlalchemy.orm import Session
+
+from backend.database.models import BackgroundJob, Run, WorkerHeartbeat
 
 
 ACTIVE_JOB_STATES = ("queued", "running")
