@@ -48,7 +48,6 @@ services:
   - type: web
     name: fixsembly-frontend
     env: static
-    plan: starter
     rootDir: frontend
     buildCommand: "npm install && npm run build"
     staticPublishPath: dist
