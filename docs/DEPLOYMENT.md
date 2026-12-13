@@ -108,13 +108,15 @@ The local backend executes Python in a subprocess on the API host. It is for tru
 
 ### Durable worker queue
 
-The repository now includes a PostgreSQL-backed queue in `backend/jobs.py` and a separate worker entry point:
+The repository now includes a PostgreSQL-backed queue in `backend/jobs.py` and a separate worker entry point. Active workers renew their job lease during processing; the default lease is 15 minutes so abandoned jobs become reclaimable without waiting several hours:
 
 ```bash
 python -m backend.worker
 ```
 
 The API commits baseline/repair jobs to the same database as run state. Workers claim jobs using PostgreSQL `SELECT ... FOR UPDATE SKIP LOCKED`, retry failed jobs with bounded backoff, renew active leases from owner heartbeats, reclaim expired leases, and publish readiness heartbeats. The API requires a recent heartbeat before it accepts queued work. Queue mode requires PostgreSQL; SQLite is for single-process development/tests only.
+
+The optional Compose profile places the privileged Docker-in-Docker daemon on a dedicated bridge network shared only with the worker. The API is not connected to that daemon network, and no host port is published. The daemon needs outbound access to pull the base image during the initial sandbox-image build; the worker builds the configured sandbox image before starting its polling loop.
 
 API and worker must share the same persistent `WORKSPACE_BASE_DIR`. If they do not share the same storage, the worker cannot access the uploaded project workspace and its outputs. Preserve this directory across worker restarts and keep its mount path identical in both containers.
 
