@@ -22,6 +22,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 from starlette.responses import Response, StreamingResponse
 
@@ -460,13 +461,22 @@ def _execute_baseline_run(
         iteration=1,
     )
 
-    run.status = "passed" if result.success else "failed"
-    run.finished_at = datetime.now(timezone.utc)
-    run.final_summary = (
-        f"Initial test run: {result.passed} passed, {result.failed} failed"
-        + (" — all tests pass!" if result.success else " — failures detected")
+    # Cancellation can arrive while pytest is running in the worker. Use a
+    # conditional update so the baseline result never overwrites "cancelled".
+    db.execute(
+        update(Run)
+        .where(Run.id == run.id, Run.status != "cancelled")
+        .values(
+            status="passed" if result.success else "failed",
+            finished_at=datetime.now(timezone.utc),
+            final_summary=(
+                f"Initial test run: {result.passed} passed, {result.failed} failed"
+                + (" — all tests pass!" if result.success else " — failures detected")
+            ),
+        )
     )
     db.commit()
+    db.refresh(run)
     return run, result, workspace
 
 
