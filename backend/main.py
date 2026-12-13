@@ -49,6 +49,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("Starting %s v%s", settings.app_name, settings.app_version)
     production = settings.is_production
     strict_llm = os.environ.get("STRICT_LLM_VALIDATION") == "true"
+    if settings.worker_queue_enabled and not settings.database_url.startswith(
+        ("postgres://", "postgresql://", "postgresql+")
+    ):
+        raise RuntimeError("The durable worker queue requires PostgreSQL; SQLite is local-test only.")
     if production or strict_llm:
         settings.validate_production_llm_config()
         logger.info(
