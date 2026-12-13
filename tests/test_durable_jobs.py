@@ -5,7 +5,14 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from backend.database.models import Base, Project, Run
-from backend.jobs import claim_next_job, enqueue_job, heartbeat_worker, worker_is_available
+from backend.jobs import (
+    claim_next_job,
+    complete_job,
+    enqueue_job,
+    fail_job,
+    heartbeat_worker,
+    worker_is_available,
+)
 
 
 def _session():
@@ -101,6 +108,58 @@ def test_worker_heartbeat_is_visible_to_api_readiness():
         assert worker_is_available(db) is False
         heartbeat_worker(db, "worker-a")
         assert worker_is_available(db) is True
+    finally:
+        db.close()
+        engine.dispose()
+
+
+
+def test_stale_worker_cannot_complete_or_fail_reclaimed_job():
+    engine, db = _session()
+    try:
+        _seed_run(db)
+        queued = enqueue_job(db, run_id="run-1", job_type="baseline")
+        db.commit()
+        job_id = claim_next_job(db, worker_id="worker-a")
+        assert job_id == queued.id
+
+        assert complete_job(db, job_id, worker_id="worker-b") is False
+        assert fail_job(db, job_id, "late failure", worker_id="worker-b") is False
+
+        db.expire_all()
+        still_owned = db.get(type(queued), job_id)
+        assert still_owned.status == "running"
+        assert still_owned.locked_by == "worker-a"
+
+        assert complete_job(db, job_id, worker_id="worker-a") is True
+        db.expire_all()
+        assert db.get(type(queued), job_id).status == "completed"
+    finally:
+        db.close()
+        engine.dispose()
+
+
+def test_job_failure_can_only_be_recorded_by_claiming_worker():
+    engine, db = _session()
+    try:
+        _seed_run(db)
+        queued = enqueue_job(db, run_id="run-1", job_type="baseline")
+        db.commit()
+        job_id = claim_next_job(db, worker_id="worker-a")
+        assert job_id == queued.id
+
+        assert fail_job(db, job_id, "late failure", worker_id="worker-b") is False
+        db.expire_all()
+        still_running = db.get(type(queued), job_id)
+        assert still_running.status == "running"
+        assert still_running.locked_by == "worker-a"
+
+        assert fail_job(db, job_id, "transient error", worker_id="worker-a") is False
+        db.expire_all()
+        retry = db.get(type(queued), job_id)
+        assert retry.status == "queued"
+        assert retry.locked_by is None
+        assert retry.last_error == "transient error"
     finally:
         db.close()
         engine.dispose()
