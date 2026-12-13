@@ -32,8 +32,8 @@ from backend.core.logging import get_logger
 from backend.database.models import Event, Iteration, Project, Run, User
 from backend.database.persistence import upsert_iteration
 from backend.database.session import SessionLocal, get_db
-from backend.jobs import enqueue_job, worker_is_available
 from backend.execution import get_execution_backend
+from backend.jobs import enqueue_job, worker_is_available
 from backend.execution.dependencies import get_workspace_dependency_status
 from backend.execution.factory import UnsafeLocalExecutionError
 from backend.execution.workspace import WorkspaceError, WorkspaceManager, cleanup_workspace_path
