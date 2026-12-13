@@ -25,9 +25,10 @@ services:
       - "8000:8000"
     environment:
       - DATABASE_URL=postgresql+psycopg2://fixsembly_user:fixsembly_password@postgres:5432/fixsembly_db
-      - ENV=development
-      - LLM_PROVIDER=mock
-      - EXECUTION_BACKEND=local
+      - ENV=${ENV:-development}
+      - LLM_PROVIDER=${LLM_PROVIDER:-mock}
+      - EXECUTION_BACKEND=${EXECUTION_BACKEND:-local}
+      - WORKER_QUEUE_ENABLED=${WORKER_QUEUE_ENABLED:-false}
       - CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000
       - WORKSPACE_BASE_DIR=/app/workspaces
     depends_on:
@@ -45,6 +46,59 @@ services:
       - "3000:80"
     depends_on:
       - backend
+
+  # Optional independent worker + private Docker daemon. Enable with:
+  # WORKER_QUEUE_ENABLED=true and EXECUTION_BACKEND=docker in .env, then:
+  # docker compose --profile execution-worker up --build
+  #
+  # Run this profile only on a dedicated, trusted host. The dind service is
+  # privileged; it is intentionally not exposed outside the Compose network.
+  dind:
+    image: docker:27-dind
+    container_name: fixsembly_dind
+    privileged: true
+    environment:
+      DOCKER_TLS_CERTDIR: ""
+    command: ["dockerd", "--host=tcp://0.0.0.0:2375", "--tls=false"]
+    volumes:
+      - workspaces_data:/app/workspaces
+    expose:
+      - "2375"
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    profiles: ["execution-worker"]
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.worker
+    container_name: fixsembly_worker
+    environment:
+      - DATABASE_URL=postgresql+psycopg2://fixsembly_user:fixsembly_password@postgres:5432/fixsembly_db
+      - ENV=${ENV:-development}
+      - LLM_PROVIDER=${LLM_PROVIDER:-mock}
+      - OPENAI_API_KEY=${OPENAI_API_KEY:-}
+      - GROQ_API_KEY=${GROQ_API_KEY:-}
+      - OPENAI_BASE_URL=${OPENAI_BASE_URL:-https://api.groq.com/openai/v1}
+      - OPENAI_MODEL=${OPENAI_MODEL:-openai/gpt-oss-120b}
+      - SECRET_KEY=${SECRET_KEY:-local-development-only-change-me}
+      - EXECUTION_BACKEND=docker
+      - WORKER_QUEUE_ENABLED=true
+      - WORKSPACE_BASE_DIR=/app/workspaces
+      - DOCKER_HOST=tcp://dind:2375
+    depends_on:
+      postgres:
+        condition: service_healthy
+      dind:
+        condition: service_healthy
+    volumes:
+      - workspaces_data:/app/workspaces
+    profiles: ["execution-worker"]
+    restart: unless-stopped
 
 volumes:
   postgres_data:
