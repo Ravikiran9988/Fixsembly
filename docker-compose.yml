@@ -121,4 +121,3 @@ networks:
     driver: bridge
   worker_daemon:
     driver: bridge
-    internal: true
