@@ -51,6 +51,7 @@ def health_check(db: Session = Depends(get_db)) -> HealthResponse:
         db.execute(text("SELECT 1"))
     except Exception:  # noqa: BLE001
         logger.exception("Health check could not reach the configured database")
+        db.rollback()
         db_status = "unavailable"
 
     overall = "ok" if db_status == "connected" else "degraded"
