@@ -1,18 +1,14 @@
 services:
-  # Public API and account service. Uploaded-code repair remains fail-closed
-  # until a separately isolated execution worker is deployed.
+  # Free bootstrap deployment. Repair execution remains fail-closed in production
+  # until the isolated worker is deployed. Free instances have ephemeral storage.
   - type: web
     name: fixsembly-backend
     env: python
     region: oregon
-    plan: standard
+    plan: free
     buildCommand: "pip install --upgrade pip && pip install -r requirements.txt"
     startCommand: "uvicorn backend.main:app --host 0.0.0.0 --port $PORT --workers 1"
     healthCheckPath: /health
-    disk:
-      name: fixsembly-workspaces
-      mountPath: /app/workspaces
-      sizeGB: 10
     envVars:
       - key: APP_NAME
         value: Fixsembly
@@ -24,12 +20,7 @@ services:
         value: "false"
       - key: LOG_LEVEL
         value: INFO
-      - key: DATABASE_URL
-        sync: false
-      - key: WORKSPACE_BASE_DIR
-        value: /app/workspaces
-      - key: LLM_PROVIDER
-        value: openai_compatible
+      # Add DATABASE_URL in the Render dashboard after creating the Neon database.
       - key: OPENAI_BASE_URL
         value: https://api.groq.com/openai/v1
       - key: OPENAI_MODEL
@@ -38,5 +29,7 @@ services:
         sync: false
       - key: SECRET_KEY
         generateValue: true
+      - key: WORKSPACE_BASE_DIR
+        value: /tmp/workspaces
       - key: CORS_ORIGINS
-        value: "https://fixsembly.com,https://www.fixsembly.com,https://frontend-git-main-kirans-projects-8affbe85.vercel.app,https://fixsembly-frontend.onrender.com,http://localhost:5173"
+        value: "https://fixsembly.axly.in,https://fixsembly.com,https://www.fixsembly.com,https://frontend-git-main-kirans-projects-8affbe85.vercel.app,http://localhost:5173"
