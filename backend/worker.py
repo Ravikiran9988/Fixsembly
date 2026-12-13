@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 import socket
+import threading
 import time
 from datetime import datetime, timezone
 
@@ -172,6 +173,16 @@ def process_job(job_id: str) -> None:
     logger.info("Job %s (%s) completed", job_id, job_type)
 
 
+def _heartbeat_during_job(worker_id: str, job_id: str, stop_event: threading.Event) -> None:
+    """Keep the API's worker-readiness signal fresh during long LLM workflows."""
+    while not stop_event.wait(20):
+        try:
+            with SessionLocal() as db:
+                heartbeat_worker(db, worker_id, active_job_id=job_id)
+        except Exception:
+            logger.exception("Could not persist worker heartbeat")
+
+
 def run_worker() -> None:
     setup_logging()
     if not settings.worker_queue_enabled:
@@ -209,9 +220,20 @@ def run_worker() -> None:
                 if job_id:
                     heartbeat_worker(db, worker_id, active_job_id=job_id)
             if job_id:
-                process_job(job_id)
-                with SessionLocal() as db:
-                    heartbeat_worker(db, worker_id)
+                stop_heartbeat = threading.Event()
+                heartbeat_thread = threading.Thread(
+                    target=_heartbeat_during_job,
+                    args=(worker_id, job_id, stop_heartbeat),
+                    daemon=True,
+                )
+                heartbeat_thread.start()
+                try:
+                    process_job(job_id)
+                finally:
+                    stop_heartbeat.set()
+                    heartbeat_thread.join(timeout=2)
+                    with SessionLocal() as db:
+                        heartbeat_worker(db, worker_id)
             else:
                 time.sleep(settings.worker_poll_seconds)
         except KeyboardInterrupt:
