@@ -9,8 +9,7 @@ function getInitialTheme() {
   try {
     const storedVersion = localStorage.getItem(THEME_VERSION_STORAGE_KEY);
 
-    // Previous releases persisted the original dark default. Migrate those
-    // browsers to light once, then respect any theme choice made afterwards.
+    // Migrate browsers from the previous dark default exactly once.
     if (storedVersion !== THEME_VERSION) {
       localStorage.setItem(THEME_STORAGE_KEY, 'light');
       localStorage.setItem(THEME_VERSION_STORAGE_KEY, THEME_VERSION);
@@ -27,23 +26,23 @@ export function ThemeProvider({ children }) {
   const [theme, setTheme] = useState(() => {
     const queryTheme = new URLSearchParams(window.location.search).get('theme');
     if (queryTheme === 'light' || queryTheme === 'dark') return queryTheme;
-    return localStorage.getItem('fixsembly_theme') || 'dark';
+    return getInitialTheme();
   });
 
   useEffect(() => {
     const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-      root.style.colorScheme = 'dark';
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-      root.style.colorScheme = 'light';
-    }
+    root.classList.toggle('dark', theme === 'dark');
+    root.classList.toggle('light', theme !== 'dark');
+    root.style.colorScheme = theme === 'dark' ? 'dark' : 'light';
+
     const queryTheme = new URLSearchParams(window.location.search).get('theme');
     if (!queryTheme) {
-      localStorage.setItem('fixsembly_theme', theme);
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, theme);
+        localStorage.setItem(THEME_VERSION_STORAGE_KEY, THEME_VERSION);
+      } catch {
+        // Theme still works for this session when storage is unavailable.
+      }
     }
   }, [theme]);
 
