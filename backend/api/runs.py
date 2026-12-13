@@ -31,7 +31,7 @@ from backend.core.logging import get_logger
 from backend.database.models import Event, Iteration, Project, Run, User
 from backend.database.persistence import upsert_iteration
 from backend.database.session import SessionLocal, get_db
-from backend.jobs import enqueue_job
+from backend.jobs import enqueue_job, worker_is_available
 from backend.execution import get_execution_backend
 from backend.execution.dependencies import get_workspace_dependency_status
 from backend.execution.factory import UnsafeLocalExecutionError
@@ -589,6 +589,11 @@ def create_run(
     user_id = current_user.id if current_user else None
 
     if settings.worker_queue_enabled:
+        if not worker_is_available(db):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No repair worker is available. Start the Fixsembly worker and retry.",
+            )
         if settings.is_production and settings.execution_backend != "docker":
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -666,6 +671,11 @@ def start_repair_loop(
     _check_run_access(run, current_user)
 
     if settings.worker_queue_enabled:
+        if not worker_is_available(db):
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No repair worker is available. Start the Fixsembly worker and retry.",
+            )
         if settings.is_production and settings.execution_backend != "docker":
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -770,6 +780,11 @@ def retry_run(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Production retries require the isolated Docker worker backend.",
+        )
+    if settings.worker_queue_enabled and not worker_is_available(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No repair worker is available. Start the Fixsembly worker and retry.",
         )
 
     if original_run.status in {"running", "pending"}:
