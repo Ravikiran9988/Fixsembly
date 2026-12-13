@@ -164,7 +164,7 @@ The compose stack exposes the React frontend on port **3000** and the API on por
 
 ### Optional durable worker mode
 
-The worker profile uses PostgreSQL for the queue and a shared workspace volume. It starts a separate worker and a private Docker-in-Docker daemon; the API itself is not given Docker daemon access.
+The worker profile uses PostgreSQL for the queue and a shared workspace volume. It starts a separate worker and a Docker-in-Docker daemon on a dedicated Compose network shared only with the worker; the daemon has no published host port. The worker builds the sandbox image into that daemon before it starts processing jobs. Docker-in-Docker remains privileged and is for trusted internal testing only.
 
 For a local, isolated test environment, set these values in `.env`:
 
