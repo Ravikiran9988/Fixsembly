@@ -15,8 +15,8 @@ from datetime import datetime, timezone
 
 from backend.core.config import settings
 from backend.core.logging import setup_logging
-from backend.database.models import Event, Iteration, Project, Run
 from backend.database.init_db import init_db
+from backend.database.models import Event, Iteration, Project, Run
 from backend.database.session import SessionLocal
 from backend.execution import get_execution_backend
 from backend.execution.workspace import WorkspaceManager
@@ -28,7 +28,7 @@ logger = logging.getLogger("fixsembly.worker")
 
 def _run_graph(db, run: Run, project: Project, workspace: WorkspaceManager) -> None:
     """Run the LangGraph workflow in this worker process."""
-    from backend.api.runs import _emit_event, _workspace_id_from_project
+    from backend.api.runs import _emit_event
     from backend.graph.graph import run_repair_workflow
 
     # Refresh in case the user cancelled after the caller loaded the run.
