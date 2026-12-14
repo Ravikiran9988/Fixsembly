@@ -38,8 +38,9 @@ The table summarizes the checks documented by the project; it is not a third-par
 3. **Test integrity is intentional.** The Coder agent is constrained from changing protected tests to manufacture a pass.
 4. **Local subprocess execution is not isolation.** It is for trusted development projects and is disabled by the production configuration.
 5. **Docker execution has prerequisites.** It needs a reachable daemon and a reviewed image. The supplied image contains Python and Pytest; it does not automatically install dependencies from uploaded archives.
-6. **Hosted repairs are not enabled by the current Render blueprint.** That blueprint leaves the execution backend fail-closed until a dedicated isolated worker is integrated.
-7. **Job durability is incomplete.** Repair jobs use in-process FastAPI background tasks; a durable queue/worker integration is required for restart-safe workloads.
+6. **Hosted repairs are not enabled by the current Render blueprint.** The blueprint provisions only the API, uses an ephemeral workspace path, and leaves the execution backend fail-closed until a dedicated worker and persistent storage are integrated.
+7. **The targeted-test fast path currently uses host subprocess execution.** In `backend/graph/nodes.py`, a selected-test rerun calls `run_targeted_pytest` rather than the configured Docker backend. This must be corrected or disabled and verified before untrusted uploads can be processed. A Docker setting alone does not contain that fast path.
+8. **The durable queue is implemented but not deployed by the Render blueprint.** PostgreSQL-backed jobs, worker heartbeats, bounded retries, lease renewal, and expired-lease recovery are present in the repository. A worker and persistent shared workspace must still be deployed and verified before using this path in a hosted environment.
 
 ## Reproducing the evaluation
 

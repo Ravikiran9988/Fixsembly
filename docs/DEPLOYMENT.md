@@ -33,17 +33,22 @@ The React frontend is built with Vite. The API is served by Uvicorn. PostgreSQL 
 
 ## 2. Current Render blueprint
 
-The checked-in `render.yaml` provisions:
+The checked-in \`render.yaml\` currently provisions one free Python web service for the FastAPI API. It does **not** provision a Render static site, managed PostgreSQL database, persistent disk, background worker, or isolated execution plane.
 
-- A Python web service for the FastAPI API.
-- A persistent disk mounted at `/app/workspaces`.
-- A managed PostgreSQL database.
-- A static React frontend built with `npm ci && npm run build`.
-- A Vite build-time `VITE_BACKEND_URL` reference to the backend service.
+The blueprint currently sets:
 
-**Repair execution is deliberately disabled in this blueprint.** The API runs with `ENV=production` and `EXECUTION_BACKEND=local`. Production local execution is rejected, so repair-run creation returns HTTP 503 until a separately isolated execution service is integrated. The public UI/API and health endpoint can still be deployed, but do not describe this configuration as a hosted repair service.
+- \`ENV=production\`
+- \`EXECUTION_BACKEND=local\`
+- \`WORKSPACE_BASE_DIR=/tmp/workspaces\`
+- Manual environment values for \`DATABASE_URL\` and \`OPENAI_API_KEY\`
+- A generated \`SECRET_KEY\`
+- \`/health\` as the health-check endpoint
 
-The Render blueprint does not provision the separate worker, shared workspace volume, or Docker execution plane. Keep it fail-closed. Do not change `EXECUTION_BACKEND` to `docker` on Render unless a supported isolated worker/sandbox service has been deployed and verified.
+The free service filesystem is ephemeral, so \`/tmp/workspaces\` must not be treated as persistent project storage. The blueprint does not enable \`WORKER_QUEUE_ENABLED\`; the setting therefore remains disabled unless configured separately. Since production local subprocess execution is rejected, repair-run creation remains fail-closed and returns HTTP 503.
+
+The React application has Vercel SPA rewrite configuration in \`frontend/vercel.json\`, but that file does not provision a Vercel project or prove that a frontend deployment is live. To host the frontend separately, configure the Vercel project to build from \`frontend/\`, set \`VITE_BACKEND_URL\` at build time, and add the exact deployed frontend origin to the API's \`CORS_ORIGINS\`.
+
+Keep the Render blueprint fail-closed. Do not enable queue mode until PostgreSQL, a separate worker, persistent shared storage, and a reviewed execution environment are all deployed and verified.
 
 ## 3. Required production configuration
 
@@ -125,6 +130,9 @@ API and worker must share the same persistent `WORKSPACE_BASE_DIR`. If they do n
 The separate worker uses the Docker CLI to start ephemeral test containers. The container configuration disables networking, drops Linux capabilities, sets `no-new-privileges`, applies PID/CPU/memory/time limits, uses a read-only root filesystem and read-only project mount, and runs as UID/GID 65534. The sandbox image contains Python and Pytest only; project dependencies are not automatically installed from uploaded archives.
 
 The optional Compose profile uses a private Docker-in-Docker daemon and a shared named workspace volume. Docker-in-Docker is **privileged**. It is useful for isolated development and trusted internal testing on a dedicated host, but must not be treated as a complete hostile-code boundary. For a public multi-tenant service, use a separately reviewed per-job microVM or hardened remote sandbox (for example, gVisor/Kata), with no access to host credentials or internal networks.
+
+**Targeted-test execution caveat:** The repair graph currently calls \`run_targeted_pytest\` for its selected-test fast path. That helper uses the host-side subprocess runner in \`backend/tools/pytest_runner.py\` rather than the configured Docker backend. Therefore a Docker-enabled worker does not currently guarantee that every test invocation runs inside a container. Disable or refactor this path before accepting untrusted uploads, then add regression tests proving baseline, targeted, and full-suite execution all use the reviewed isolation boundary.
+
 
 ### Enable the optional Compose worker
 
