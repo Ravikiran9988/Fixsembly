@@ -962,7 +962,7 @@ def get_run_status(
             ev_node = ev.payload.get("node")
             if ev_node and ev.event_type.endswith("_COMPLETED"):
                 stage_key = "pytest" if ev_node == "test" else ev_node
-                if stage_key not in iter_timings and isinstance(ev.payload.get("duration"), (int, float)):
+                if stage_key not in iter_timings and isinstance(ev.payload.get("duration"), int | float):
                     iter_timings[stage_key] = round(float(ev.payload["duration"]), 3)
                 if stage_key not in iter_tokens and isinstance(ev.payload.get("token_usage"), dict):
                     iter_tokens[stage_key] = ev.payload["token_usage"]
@@ -1737,7 +1737,7 @@ def _build_markdown_report(run: Run, iterations: list[Iteration]) -> str:
                 f"- **Pytest Metrics:** `{it.tests_passed or 0}` passed, `{it.tests_failed or 0}` failed"
             )
         if it.stage_timings:
-            timing_parts = [f"{k}: `{v:.2f}s`" for k, v in it.stage_timings.items() if isinstance(v, (int, float))]
+            timing_parts = [f"{k}: `{v:.2f}s`" for k, v in it.stage_timings.items() if isinstance(v, int | float)]
             if timing_parts:
                 lines.append(f"- **Stage Timings:** {', '.join(timing_parts)}")
         if isinstance(it.token_usage, dict) and isinstance(it.token_usage.get("total"), dict):

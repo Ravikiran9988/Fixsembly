@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
-from backend.agents.schemas import ArchitecturePlan, CodeChange, ReviewResult
+from backend.agents.schemas import CodeChange
 from backend.core.security import create_access_token, get_password_hash
 from backend.database.models import Base, Project, Run, User
 from backend.database.session import get_db

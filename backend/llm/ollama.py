@@ -146,7 +146,7 @@ class OllamaLLMProvider(BaseLLMProvider):
             return
         p_raw = data.get("prompt_eval_count")
         c_raw = data.get("eval_count")
-        if isinstance(p_raw, (int, float)) or isinstance(c_raw, (int, float)):
+        if isinstance(p_raw, int | float) or isinstance(c_raw, int | float):
             p_t = int(p_raw or 0)
             c_t = int(c_raw or 0)
             self.last_usage = {
