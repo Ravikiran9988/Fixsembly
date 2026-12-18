@@ -48,6 +48,11 @@ def persist_guest_identity(
         )
 
     name = body.name.strip()
+    if settings.is_production and len(body.session_id) < 32:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Guest session IDs must contain at least 32 characters in production.",
+        )
     if not name:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,

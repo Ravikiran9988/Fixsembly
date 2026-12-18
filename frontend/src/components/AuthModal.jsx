@@ -22,6 +22,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [engineStatus, setEngineStatus] = useState('waking');
+  const [executionReady, setExecutionReady] = useState(true);
+  const [executionMessage, setExecutionMessage] = useState('');
   const [secondsLeft, setSecondsLeft] = useState(WAKEUP_SECONDS);
   const [isProbing, setIsProbing] = useState(false);
   const probeLockRef = useRef(false);
@@ -35,6 +37,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
     try {
       const h = await getSystemHealth();
       if (h?.status === 'ok') {
+        setExecutionReady(h.execution_ready !== false);
+        setExecutionMessage(h.execution_message || '');
         setEngineStatus('ready');
         return true;
       }
@@ -188,14 +192,33 @@ export default function AuthModal({ isOpen, onClose, onSuccess }) {
           </p>
 
           {engineStatus === 'ready' ? (
-            <div className="mt-3.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2 text-emerald-800 dark:text-emerald-200 font-medium">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" aria-hidden="true" />
-                <span>Backend engine online</span>
+            <div className={`mt-3.5 rounded-md border px-3 py-2 gap-2 text-xs ${
+              executionReady
+                ? 'border-emerald-500/30 bg-emerald-500/10'
+                : 'border-amber-500/35 bg-amber-500/10'
+            }`}>
+              <div className="flex items-center justify-between">
+                <div className={`flex items-center gap-2 font-medium ${
+                  executionReady
+                    ? 'text-emerald-800 dark:text-emerald-200'
+                    : 'text-amber-800 dark:text-amber-200'
+                }`}>
+                  <span className={`h-2 w-2 rounded-full shrink-0 ${executionReady ? 'bg-emerald-500' : 'bg-amber-500'}`} aria-hidden="true" />
+                  <span>Backend engine online</span>
+                </div>
+                <span className={`font-mono text-[10px] font-semibold uppercase tracking-wider ${
+                  executionReady
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-300'
+                }`}>
+                  {executionReady ? 'Repairs ready' : 'Repairs disabled'}
+                </span>
               </div>
-              <span className="font-mono text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wider">
-                Ready
-              </span>
+              {!executionReady && executionMessage && (
+                <p className="mt-2 text-[11px] leading-relaxed text-amber-800 dark:text-amber-200">
+                  {executionMessage}
+                </p>
+              )}
             </div>
           ) : (
             <div className="mt-3.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-[#090d16] p-3 space-y-2 text-xs">

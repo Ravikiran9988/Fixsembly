@@ -128,7 +128,10 @@ export default function Health() {
 
           <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
             <span className="text-slate-600 dark:text-slate-400">Execution Backend</span>
-            <span className="text-slate-900 dark:text-slate-100">Local Subprocess (Sandboxed)</span>
+            <span className={health?.execution_ready ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-amber-700 dark:text-amber-300 font-semibold'}>
+              {health?.execution_backend ? health.execution_backend.toUpperCase() : 'Not reported'}
+              {health?.execution_ready ? ' · Ready' : ' · Disabled'}
+            </span>
           </div>
 
           <div className="py-2.5 flex flex-wrap items-center justify-between gap-2">
@@ -143,6 +146,11 @@ export default function Health() {
             </span>
           </div>
         </div>
+        {health?.execution_message && (
+          <p className="text-xs text-amber-800 dark:text-amber-300 leading-relaxed">
+            {health.execution_message}
+          </p>
+        )}
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ export default function Overview() {
   const [runs, setRuns] = useState([]);
   const [activeRuns, setActiveRuns] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -19,9 +20,11 @@ export default function Overview() {
         listRuns(15, 0),
         listActiveRuns(),
       ]);
+      setLoadError('');
       setRuns(allRunsData || []);
       setActiveRuns(activeRunsData || []);
     } catch (err) {
+      setLoadError(err.message || 'Could not load repair metrics.');
       console.error('Failed to load overview data:', err);
     } finally {
       setIsLoading(false);
@@ -44,6 +47,7 @@ export default function Overview() {
     durations.length > 0
       ? `${Math.round(durations.reduce((acc, d) => acc + d, 0) / durations.length)}s`
       : '—';
+
 
   return (
     <div className="max-w-6xl mx-auto space-y-6">
@@ -103,13 +107,13 @@ export default function Overview() {
       {/* Ruled Assay Telemetry Strip (Matches Landing Hairline Compartments) */}
       <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0f172a] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 dark:divide-slate-800">
         <StatCard
-          title="Total Repairs"
+          title="Recent Repairs"
           value={totalRuns}
           subtext={totalRuns > 0 ? 'Recorded repair pipelines' : 'No runs executed yet'}
           dotClass="bg-brand-500"
         />
         <StatCard
-          title="Verified Pass Rate"
+          title="Recent Verified Pass Rate"
           value={passRate}
           subtext={totalRuns > 0 ? `${passedRuns} of ${totalRuns} verified exit 0` : 'Pending first completed run'}
           dotClass="bg-emerald-500"
@@ -121,7 +125,7 @@ export default function Overview() {
           dotClass="bg-sky-500"
         />
         <StatCard
-          title="Mean Duration"
+          title="Average Duration"
           value={avgDuration}
           subtext={durations.length > 0 ? 'Across timed runs' : 'Pending first timed run'}
           dotClass="bg-amber-500"

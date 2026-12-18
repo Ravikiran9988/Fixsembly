@@ -33,6 +33,7 @@ from backend.database.persistence import upsert_iteration
 from backend.database.session import SessionLocal, get_db
 from backend.execution import get_execution_backend
 from backend.execution.dependencies import get_workspace_dependency_status
+from backend.execution.factory import UnsafeLocalExecutionError
 from backend.execution.workspace import WorkspaceError, WorkspaceManager, cleanup_workspace_path
 from backend.graph.graph import run_repair_workflow
 from backend.llm.factory import get_llm_provider
@@ -228,16 +229,9 @@ def _get_run_or_404(run_id: str, db: Session) -> Run:
 
 
 def _check_run_access(run: Run, current_user: User | None) -> None:
-    """Ensure that the authenticated user owns this run, or is superuser."""
-    if current_user is None:
-        if run.user_id is not None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to access this repair run",
-            )
-        return
-    if not current_user.is_superuser:
-        if run.user_id is not None and run.user_id != current_user.id:
+    """Enforce exact ownership for authenticated users; guests are checked by middleware."""
+    if current_user is not None and not current_user.is_superuser:
+        if run.user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You do not have permission to access this repair run",
@@ -364,6 +358,11 @@ def _execute_baseline_run(
     db: Session,
 ) -> tuple[Run, TestResult, WorkspaceManager]:
     """Create a Run record, reattach workspace, execute baseline pytest, and commit."""
+    try:
+        backend = get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
     now = datetime.now(timezone.utc)
     run = Run(
         user_id=user_id,
@@ -397,7 +396,6 @@ def _execute_baseline_run(
 
     _emit_event(db, run.id, "tester", "tool_call", {"tool": "run_pytest"}, iteration=1)
 
-    backend = get_execution_backend()
     result: TestResult = backend.run_pytest(project_path)
 
     dep_info = get_workspace_dependency_status(project_path)
@@ -568,6 +566,12 @@ def create_run(
             status_code=404,
             detail=f"Project {body.project_id!r} not found. Upload it first.",
         )
+    if current_user is not None and not current_user.is_superuser:
+        if project.user_id != current_user.id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to start a repair for this project.",
+            )
 
     cleaned_instructions = (body.custom_instructions or "").strip() or None
     guest_id = project.guest_id if current_user is None else None
@@ -613,6 +617,10 @@ def start_repair_loop(
     """
     run = _get_run_or_404(run_id, db)
     _check_run_access(run, current_user)
+    try:
+        get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     project = db.get(Project, run.project_id)
     if not project:
@@ -649,6 +657,10 @@ def retry_run(
     """Clone the baseline project into a fresh workspace and launch a new repair run."""
     original_run = _get_run_or_404(run_id, db)
     _check_run_access(original_run, current_user)
+    try:
+        get_execution_backend()
+    except UnsafeLocalExecutionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     if original_run.status in {"running", "pending"}:
         raise HTTPException(
