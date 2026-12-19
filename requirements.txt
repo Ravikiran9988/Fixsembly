@@ -40,7 +40,7 @@ pytest>=8.3.0                  # executed as subprocess inside sandbox
 gitpython>=3.1.40              # git diff support for reviewer
 
 # ── Frontend ──────────────────────────────────────────────────────────────────
-streamlit>=1.40.0
+streamlit>=1.68.0
 requests>=2.32.0
 
 # ── Utilities ─────────────────────────────────────────────────────────────────
